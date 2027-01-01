@@ -40,7 +40,7 @@ h4{font-size:1.05rem;font-weight:600}
 .button.quiet{background:#ffffff8c;color:var(--deep);border-color:#1f3a2f66}.button.quiet:hover{background:#fff}
 .forest .button{background:#fff;color:var(--deep);border-color:#fff}.forest .button:hover{background:#dbe8e1}
 .forest .button.quiet{background:none;color:#fff;border-color:#ffffff80}.forest .button.quiet:hover{background:#ffffff1f}
-.tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:1.5rem max(clamp(1.25rem,4vw,4.5rem),calc((100% - 84rem)/2));background:#fff;border-bottom:1px solid var(--line)}
+.tools{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));padding:1.5rem max(clamp(1.25rem,4vw,4.5rem),calc((100% - 84rem)/2));background:#fff;border-bottom:1px solid var(--line)}
 .tools a{display:grid;justify-items:center;gap:.6rem;padding:1rem .5rem;border-radius:.8rem;text-decoration:none;font-weight:600;text-align:center}
 .tools a:hover{background:var(--paper)}.tools svg{width:3rem;color:var(--ours)}
 .wb{--h:24px;height:var(--h);background:var(--night);color:#fff;display:flex;align-items:stretch;padding:0 .3rem;font:400 calc(var(--h)*.16 + 8.5px)/1 "Segoe UI",system-ui,sans-serif;flex:none;transition:height .2s}
@@ -81,6 +81,11 @@ kbd{display:inline-block;padding:.15rem .6rem;border-radius:.35rem;background:va
 #found li{display:flex;align-items:center;gap:1.1rem;height:4.1rem;padding:0 1.1rem;border-radius:.4rem;font-size:1.2rem;white-space:nowrap;overflow:hidden}
 #found li:first-child{background:#3f3f3f}#found svg{width:1.9rem;flex:none}#found small{color:#b4b4b4;font-size:1rem;overflow:hidden;text-overflow:ellipsis}
 
+.panes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3rem;align-items:start;margin-top:3.5rem}.panes figcaption{margin-top:1.4rem}.panes b{display:block;color:var(--ink);font-size:1.3rem;font-weight:600}
+.more{max-width:70ch;margin:3.5rem auto 0;text-align:center;color:var(--soft)}
+.scene{position:relative;aspect-ratio:16/10;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;border-radius:.9rem;background:url(lake.webp) center/cover;box-shadow:0 1.6rem 3.5rem #0007}
+.scene>img{width:56%;border-radius:0 .5rem 0 0;box-shadow:0 1rem 2.5rem #0008}
+
 /* The comparison: ours in green, the others in grey, each with its figure. */
 .big{margin-top:2.75rem}.sub{margin:3.75rem 0 1.25rem;font-size:1.6rem}
 .bars{margin-top:.6rem;display:grid;gap:2px}
@@ -113,5 +118,5 @@ footer{display:flex;flex-wrap:wrap;gap:.5rem 2rem;padding-block:2.5rem;backgroun
 footer a{text-decoration-color:#ffffff80}
 @media(min-width:1100px){.nav-open :is(main,footer){margin-left:var(--side)}.nav-open footer{padding-inline:max(clamp(1.25rem,4vw,4.5rem),calc((100% - var(--side) - 84rem)/2))}}
 @media(max-width:1099px){.nav-open #side{box-shadow:0 0 0 100vmax #0c1a1566}.lists{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:800px){.split,.wide-right,.wide-left,.picks,.two,.grid,.lists{grid-template-columns:minmax(0,1fr)}.facts{columns:1}.steps li{grid-template-columns:2.5rem minmax(0,1fr);column-gap:1rem}.steps .code{grid-column:1/-1;grid-row:auto}.keys div{grid-template-columns:minmax(0,1fr);gap:.4rem}.top{gap:1rem;padding:0 1rem}.top nav a:not(:first-child){display:none}.tools{grid-template-columns:repeat(3,minmax(0,1fr))}.open{aspect-ratio:auto;background:#b9c4a6}.open>img{position:static;height:auto}.offer{padding-block:2.5rem 1.5rem}table{min-width:46rem}}
+@media(max-width:800px){.split,.wide-right,.wide-left,.picks,.panes,.two,.grid,.lists{grid-template-columns:minmax(0,1fr)}.facts{columns:1}.steps li{grid-template-columns:2.5rem minmax(0,1fr);column-gap:1rem}.steps .code{grid-column:1/-1;grid-row:auto}.keys div{grid-template-columns:minmax(0,1fr);gap:.4rem}.top{gap:1rem;padding:0 1rem}.top nav a:not(:first-child){display:none}.tools{grid-template-columns:repeat(4,minmax(0,1fr))}.open{aspect-ratio:auto;background:#b9c4a6}.open>img{position:static;height:auto}.offer{padding-block:2.5rem 1.5rem}table{min-width:46rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.wb{transition:none}}
