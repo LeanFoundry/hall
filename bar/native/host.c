@@ -124,6 +124,7 @@ static LRESULT CALLBACK listener_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     else if (m == taskbar_created && m) screen_dirty = windows_dirty = true;
     else if (m == settings_message()) emit(EV_CONFIG, -1, 0, 0, 0);
     else if (m == WM_CLIPBOARDUPDATE) clips_changed();
+    else if (devices_message(m, wp, lp)) return TRUE;
     else if (m == WM_HOTKEY) emit(EV_HOTKEY, -1, (int)wp - 1, 0, 0);
     else if (session_message(m)) emit(EV_QUIT, -1, 0, 0, BACK_TO_EXPLORER);
     else if (m == WM_ENDSESSION && wp && live) restore_taskbar(old_state);
@@ -263,6 +264,7 @@ void wb_start(bool for_real, int32_t state) {
     windows_start(listener = popup(L"HallListener"));
     if (live) { hide_explorer_taskbar(); tray_start(); start_entries(); }
     if (alone) AddClipboardFormatListener(listener);
+    devices_start();
 }
 
 void wb_stop(void) {

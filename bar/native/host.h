@@ -115,6 +115,10 @@ bool lone_key(bool start, bool down, bool fresh);
 int start_hotkey(HWND h);
 void wb_search_quit(void);
 
+// devices.c
+void devices_start(void);
+bool devices_message(UINT m, WPARAM wp, LPARAM lp);
+
 // clips.c
 void clips_changed(void);
 

@@ -96,6 +96,7 @@ static bool notify_icon(const uint8_t *d) {
         wchar_t *slash = wcsrchr(path, L'\\');
         lstrcpynW(t->exe, slash ? slash + 1 : path, 64);
         update(t, d);
+        if (pid == GetCurrentProcessId()) lstrcpynW(t->exe, t->tip, 64); // Hall's own are chosen one by one in the settings
         return true;
     }
     case NIM_MODIFY:

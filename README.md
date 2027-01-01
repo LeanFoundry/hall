@@ -176,6 +176,8 @@ Explorer's shortcuts belong to Hall then:
 
 New notifications show at the lower right for six seconds. The keys for volume, play, next, previous and the calculator work too.
 
+The tray has an icon for Bluetooth (its devices, sending and receiving a file), and one for removing a USB drive safely while one is plugged in. The settings choose whether they are on the bar or behind the arrow.
+
 Hall keeps copied texts only if Windows' clipboard history is on. They stay in memory and are gone when you sign out. Texts that a password manager marks as secret are left out. Another screenshot program that uses Print Screen keeps that key if it starts within a minute of Hall.
 
 **If the screen stays empty**, for example because `hall.exe` was moved: press Ctrl+Alt+Del, choose Task Manager, run `explorer.exe`. To undo the switch without Hall, run this in PowerShell and sign in again:
@@ -204,6 +206,7 @@ build/keys_test.exe           # placing windows for the shortcuts
 build/snip_test.exe           # pictures of the screen
 build/clips_test.exe          # the list of copied texts
 build/media_test.exe          # the program that plays
+build/devices_test.exe        # the icons for Bluetooth and for removing a device
 ```
 
 `core/` decides sizes, layout, grouping and settings. `bar/*.blood` is the event loop and drawing. `bar/native/` talks to Windows.
