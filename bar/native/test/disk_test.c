@@ -28,9 +28,19 @@ static void file(const wchar_t *name, DWORD size) {
     HANDLE h = CreateFileW(at(name), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     void *data = calloc(1, size + 1);
     DWORD n;
-    if (size) { memset(data, 'x', size); WriteFile(h, data, size, &n, nullptr); }
+    if (size) { memset(data, 'x', size); WriteFile(h, data, size, &n, nullptr); FlushFileBuffers(h); } // Windows compresses only when it writes to the disk
     free(data);
     CloseHandle(h);
+}
+
+// New files in a compressed folder are compressed too, and then take less room than the checks expect.
+static bool plain(void) {
+    USHORT how = COMPRESSION_FORMAT_NONE;
+    DWORD n;
+    HANDLE h = CreateFileW(base, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    bool ok = DeviceIoControl(h, FSCTL_SET_COMPRESSION, &how, sizeof how, nullptr, 0, &n, nullptr);
+    CloseHandle(h);
+    return ok;
 }
 
 // Compresses a file the way Windows does its own.
@@ -74,6 +84,7 @@ int main(int argc, char **argv) {
     GetCurrentDirectoryW(MAX_PATH - 60, base);
     swprintf(base + wcslen(base), 60, L"\\build\\disk_test_%lu", GetCurrentProcessId());
     CreateDirectoryW(base, nullptr);
+    check(plain(), "a folder that does not compress its files");
     CreateDirectoryW(at(L"a"), nullptr);
     CreateDirectoryW(at(L"a\\b"), nullptr);
     CreateDirectoryW(at(L"system"), nullptr);
