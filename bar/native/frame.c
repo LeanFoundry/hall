@@ -143,6 +143,14 @@ void frame_make(const Frame *what, const BarInfo *at) {
     window = CreateWindowExW(0, kind.class, nullptr, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, place.x, place.y, place.width, place.height, nullptr, nullptr, self, nullptr);
     if (!window) ExitProcess(3);
     surfaces[PANEL].hwnd = window;
+    if (place.x == CW_USEDEFAULT) { // the first size is for 100%, and Windows may have put the corner far to the right
+        MONITORINFO m = { .cbSize = sizeof m };
+        RECT r;
+        GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &m);
+        GetWindowRect(window, &r);
+        int w = min(kind.width * scale() / 100, m.rcWork.right - m.rcWork.left), h = min(kind.height * scale() / 100, m.rcWork.bottom - m.rcWork.top);
+        SetWindowPos(window, nullptr, min(r.left, m.rcWork.right - w), min(r.top, m.rcWork.bottom - h), w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); // drops the title bar of Windows
     for (int i = 0; i < 2; i++) {
         fields[i] = CreateWindowExW(0, L"EDIT", nullptr, WS_CHILD | WS_CLIPSIBLINGS | ES_AUTOHSCROLL, 0, 0, 0, 0, window, nullptr, self, nullptr);
