@@ -125,6 +125,7 @@ tools/build.sh                # build/winblood.exe, from Git Bash
 wsl sh tools/test.sh          # tests of core/
 tools/dry.sh                  # build/dry.exe: clicks are only logged; see bar/native/test
 build/index_test.exe FOLDER   # the file index, checked in an empty folder
+build/host_test.exe           # filling boxes, compared with the plain formula
 build/photo_test.exe          # reading and drawing pictures, on ones it makes
 build/setup_test.exe          # the folder switch and "Open with", on registry keys of its own
 ```

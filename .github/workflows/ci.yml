@@ -55,7 +55,7 @@ jobs:
           mkdir -p /c/winblood/build /c/winblood/index
           cd /c/winblood
           failed=0
-          for t in disk photo setup tasks; do
+          for t in disk host photo setup tasks; do
               echo "$t"
               timeout 120 "$GITHUB_WORKSPACE/build/${t}_test.exe" || failed=1
           done

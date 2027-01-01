@@ -334,12 +334,18 @@ void wb_fill(int32_t s, int32_t x, int32_t y, int32_t w, int32_t h, int32_t radi
     if (!f->bits) return;
     GdiFlush();
     float r = (float)radius;
+    int from = max(x, 0), until = min(x + w, f->width);
     for (int j = y < 0 ? 0 : y; j < y + h && j < f->height; j++) {
-        for (int i = x < 0 ? 0 : x; i < x + w && i < f->width; i++) {
-            float px = (float)(i - x) + 0.5f, py = (float)(j - y) + 0.5f;
-            float dx = fmaxf(r - px, px - ((float)w - r)), dy = fmaxf(r - py, py - ((float)h - r));
+        float py = (float)(j - y) + 0.5f, dy = fmaxf(r - py, py - ((float)h - r));
+        uint32_t *row = &f->bits[j * f->width];
+        if (dy <= 0 && color >> 24 == 255) { // no corner in this row
+            for (int i = from; i < until; i++) row[i] = color & 0xFFFFFF;
+            continue;
+        }
+        for (int i = from; i < until; i++) {
+            float px = (float)(i - x) + 0.5f, dx = fmaxf(r - px, px - ((float)w - r));
             float cover = dx > 0 && dy > 0 ? fminf(fmaxf(r - sqrtf(dx * dx + dy * dy) + 0.5f, 0), 1) : 1;
-            uint32_t *p = &f->bits[j * f->width + i];
+            uint32_t *p = &row[i];
             *p = mix(*p, color, (uint32_t)((float)(color >> 24) * cover + 0.5f));
         }
     }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/dry.exe, build/tray_client.exe, build/setup_test.exe, build/tasks_test.exe, build/disk_test.exe, build/photo_test.exe and build/index_test.exe (see bar/native/test) from the objects of tools/build.sh.
+# Builds build/dry.exe, build/tray_client.exe, build/setup_test.exe, build/tasks_test.exe, build/disk_test.exe, build/photo_test.exe, build/index_test.exe and build/host_test.exe (see bar/native/test) from the objects of tools/build.sh.
 set -eu
 cd "$(dirname "$0")/.."
 n=bar/native
@@ -27,4 +27,5 @@ gcc $flags -static -o build/tasks_test.exe $n/test/tasks_test.c -lpdh -ldxgi -ln
 gcc $flags -static -o build/disk_test.exe $n/test/disk_test.c &
 gcc $flags -static -municode -o build/photo_test.exe $n/test/photo_test.c -lwindowscodecs -lole32 -lshell32 -lshlwapi -lgdi32 -luuid &
 gcc $flags -static -municode -o build/index_test.exe $n/test/index_test.c $n/index.c &
+gcc $flags -static -ffunction-sections -Wl,--gc-sections -o build/host_test.exe $n/test/host_test.c build/windows.o build/tray.o build/shell.o build/index.o build/search.o build/frame.o build/files.o build/tasks.o build/disk.o build/photo.o build/settings.o build/setup.o $libs &
 wait
