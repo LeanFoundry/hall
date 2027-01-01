@@ -12,6 +12,7 @@ static HRESULT test_folder(const GUID *, DWORD, HANDLE, wchar_t **out) {
 #define SHGetKnownFolderPath test_folder
 #define SHChangeNotify(...) ((void)0)
 #include "../setup.c"
+const wchar_t *const photo_kinds[] = { L".jpg", L".png", nullptr };
 
 static int failed, checks;
 static void check(bool ok, const char *what) { checks++; if (!ok) { failed++; printf("FAILED %s\n", what); } }
@@ -43,6 +44,20 @@ int main(void) {
     RegSetKeyValueW(HKEY_CURRENT_USER, drive, nullptr, REG_SZ, L"other.exe", 20);
     wb_folders(0);
     check(there(drive), "another program's entry stays");
+
+    const wchar_t *open = L"Software\\WinBloodTest\\WinBlood.Photo\\shell\\open\\command", *png = L"Software\\WinBloodTest\\.png\\OpenWithProgids";
+    RegSetKeyValueW(HKEY_CURRENT_USER, png, L"Other.Viewer", REG_SZ, L"", 2);
+    photo_types();
+    size = sizeof value;
+    RegGetValueW(HKEY_CURRENT_USER, open, nullptr, RRF_RT_REG_SZ, nullptr, value, &size);
+    swprintf(want, 1100, L"\"%ls\" --photo \"%%1\"", self);
+    check(!wcscmp(value, want), "the command for a picture");
+    size = sizeof value;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\WinBloodTest\\WinBlood.Photo\\DefaultIcon", nullptr, RRF_RT_REG_SZ, nullptr, value, &size);
+    check(!wcschr(value, L'%'), "the icon's path is complete");
+    check(RegGetValueW(HKEY_CURRENT_USER, png, L"WinBlood.Photo", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS, "offered for a picture");
+    check(RegGetValueW(HKEY_CURRENT_USER, png, L"Other.Viewer", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS, "beside the other programs");
+    check(RegGetValueW(HKEY_CURRENT_USER, L"Software\\WinBloodTest\\.png", nullptr, RRF_RT_REG_SZ, nullptr, nullptr, nullptr) != ERROR_SUCCESS, "the program in use stays");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\WinBloodTest");
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;

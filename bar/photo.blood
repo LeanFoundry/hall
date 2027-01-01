@@ -1,0 +1,434 @@
+/// winblood --photo [FILE]: shows a picture and the others of its folder. native/photo.c reads and draws them.
+namespace bar
+
+const SLIDE_MS: i64 = 5000
+const REST_MS: i64 = 2000
+
+struct Photo {
+    count: u64, at: u64, last: u64, loading: bool, error: i64, across: i64, down: i64, look: core.photo.Look
+    full: bool, slides: bool, since: i64
+    width: i64, height: i64, scale: i64, theme: Theme, boxes: Vec<core.photo.Box>
+    hover: Option<core.photo.Part>, press: Option<core.photo.Part>, awake: bool, moved: i64, mouse_x: i64, mouse_y: i64
+    drag_x: i64, drag_y: i64, from: core.photo.Look
+}
+
+fn photo_path() -> str needs { std.sys.Env } { "${folder()}\\photo.txt" }
+
+fn photo(wanted: str) needs { Host, std.sys.Env, std.sys.Fs } {
+    let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+    if core.files.parse(std.sys.Fs.read_text(photo_path()) catch { _ => "" }).window is .Some(w) {
+        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+    }
+    Host.photo_start(at)
+    let s = Photo {
+        count: 0, at: 0, last: 0, loading: false, error: 0, across: 0, down: 0, look: core.photo.FITTED
+        full: false, slides: false, since: 0
+        width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }, boxes: []
+        hover: .None, press: .None, awake: false, moved: 0, mouse_x: -1, mouse_y: -1
+        drag_x: 0, drag_y: 0, from: core.photo.FITTED
+    }
+    open_album(mut s, wanted)
+    let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+    // With the picture already in it, unless that takes long.
+    let start = Host.now()
+    while (s.width == 0 || s.loading) && Host.now() - start < 400 { if Host.next(mut ev, 50) { on_photo(mut s, ev) } }
+    Host.photo_open(at.scale == 1)
+    loop {
+        let waits = s.slides || s.awake
+        if Host.next(mut ev, if waits { 100 } else { 5000 }) {
+            if ev.kind == EV_QUIT { break }
+            on_photo(mut s, ev)
+        }
+        if s.awake && Host.now() - s.moved >= REST_MS && !over_buttons(s) { rest(mut s) }
+        if s.slides && !s.loading && s.press == .None && Host.now() - s.since >= SLIDE_MS { show_at(mut s, core.photo.after(s.at, s.count)) }
+    }
+    if s.full { Host.photo_full(false) }
+    Host.frame_place(mut at)
+    let place = core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 }
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(photo_path(), core.files.show(core.files.Settings { pins: [], window: .Some(place) })) catch { _ => {} }
+}
+
+// ---------------------------------------------------------------- which picture
+
+fn photo_name(i: i64, whole: bool) -> str needs { Host } {
+    let buf: [u8; 4096] = [0; 4096]
+    let n = Host.photo_name(i.to_i32(), whole, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+fn open_album(mut s: Photo, path: str) needs { Host } {
+    let at: i32 = 0
+    s.count = Host.photo_list(std.bytes.of_str(path), mut at).to_u64()
+    s.at = at.to_u64()
+    s.last = s.at
+    load_photo(mut s)
+}
+
+/// The picture before stays on the screen until this one is read.
+fn load_photo(mut s: Photo) needs { Host } {
+    s.loading = s.count > 0
+    s.error = 0
+    if s.count == 0 {
+        s.across = 0
+        s.down = 0
+        s.look = core.photo.FITTED
+        if s.slides { set_slides(mut s, false) }
+    }
+    Host.photo_show(if s.count == 0 { -1 } else { s.at.to_i32() })
+    photo_title(s)
+    draw_photo(s)
+}
+
+fn show_at(mut s: Photo, at: u64) needs { Host } {
+    if at == s.at || at >= s.count { return }
+    s.last = s.at
+    s.at = at
+    load_photo(mut s)
+}
+
+fn go_by(mut s: Photo, on: bool) needs { Host } {
+    if on { show_at(mut s, s.at + 1) } else if s.at > 0 { show_at(mut s, s.at - 1) }
+}
+
+// ---------------------------------------------------------------- how it is shown
+
+fn view_box(s: Photo) -> core.photo.Box {
+    core.photo.find(s.boxes, .View) ?? core.photo.Box { part: .View, x: 0, y: 0, width: 1, height: 1 }
+}
+
+fn spot_of(s: Photo) -> core.photo.Spot {
+    let b = view_box(s)
+    core.photo.spot(s.look, s.across.to_f64(), s.down.to_f64(), b.width.to_f64(), b.height.to_f64())
+}
+
+/// At a point of the window.
+fn zoom_to(mut s: Photo, zoom: f64, x: i64, y: i64) needs { Host } {
+    if s.across == 0 { return }
+    let b = view_box(s)
+    s.look = core.photo.zoom_at(s.look, zoom, (x - b.x).to_f64(), (y - b.y).to_f64(), s.across.to_f64(), s.down.to_f64(), b.width.to_f64(), b.height.to_f64())
+    photo_title(s)
+    draw_photo(s)
+}
+
+fn zoom_by(mut s: Photo, delta: i64, x: i64, y: i64) needs { Host } {
+    if s.across == 0 { return }
+    let b = view_box(s)
+    s.look = core.photo.wheel(s.look, delta, (x - b.x).to_f64(), (y - b.y).to_f64(), s.across.to_f64(), s.down.to_f64(), b.width.to_f64(), b.height.to_f64())
+    photo_title(s)
+    draw_photo(s)
+}
+
+fn fit_photo(mut s: Photo) needs { Host } {
+    s.look = core.photo.FITTED
+    photo_title(s)
+    draw_photo(s)
+}
+
+fn turn_photo(mut s: Photo, right: bool) needs { Host } {
+    if s.loading || s.across == 0 { return }
+    Host.photo_turn(right)
+    let w = s.across
+    s.across = s.down
+    s.down = w
+    fit_photo(mut s)
+}
+
+fn set_full(mut s: Photo, on: bool) needs { Host } {
+    if !on && s.slides { set_slides(mut s, false) }
+    s.full = on
+    Host.photo_full(on)
+    if !on { Host.photo_pointer(true) }
+    place_photo(mut s)
+}
+
+fn set_slides(mut s: Photo, on: bool) needs { Host } {
+    s.slides = on && s.count > 1
+    s.since = Host.now()
+    Host.photo_awake(s.slides)
+}
+
+/// The mouse moved: the buttons and the pointer are there.
+fn wake(mut s: Photo) needs { Host } {
+    s.moved = Host.now()
+    if s.awake { return }
+    s.awake = true
+    Host.photo_pointer(true)
+}
+
+fn rest(mut s: Photo) needs { Host } {
+    s.awake = false
+    if s.full { Host.photo_pointer(false) }
+    draw_photo(s)
+}
+
+fn over_buttons(s: Photo) -> bool { s.hover == .Some(.Before) || s.hover == .Some(.Turn) || s.hover == .Some(.Print) || s.hover == .Some(.Next) }
+
+// ---------------------------------------------------------------- what is done with it
+
+/// 0 copy, 1 print, 2 background, 3 Recycle Bin. Nothing is done with a picture that is not on the screen yet.
+fn photo_do(mut s: Photo, what: i32) needs { Host } {
+    if s.loading || s.count == 0 { return }
+    if what != 0 && what != 3 && s.across == 0 { return }
+    let code = Host.photo_do(s.at.to_i32(), what).to_i64()
+    if what != 3 {
+        if code != 0 {
+            let names: [str; 3] = ["copy", "print", "use as the background"]
+            Host.say(std.bytes.of_str("Windows could not ${names[what.to_u64()]} this picture (${hex(code)})."))
+        }
+        return
+    }
+    if code == 1 {
+        load_photo(mut s) // another file has its name now; it is shown first
+    } else if code == 0 {
+        let next = if s.at + 1 < s.count { s.at + 1 } else if s.at > 0 { s.at - 1 } else { s.at }
+        open_album(mut s, if s.count > 1 { photo_name(next.to_i64(), true) } else { "" })
+    }
+}
+
+fn hex(code: i64) -> str {
+    let digits = std.bytes.of_str("0123456789ABCDEF")
+    let out: Vec<u8> = []
+    for i in 0..8 { out.push(digits[(code >> (28 - i.to_i64() * 4) & 15).to_u64()]) }
+    "0x${std.text.from_utf8_lossy(out)}"
+}
+
+fn photo_menu(mut s: Photo, x: i64, y: i64) needs { Host } {
+    if s.loading || s.count == 0 { return }
+    let off = if s.across == 0 { "~" } else { "" }
+    let show = if s.count < 2 { "~" } else { "" }
+    let pick = Host.frame_menu(x.to_i32(), y.to_i32(), std.bytes.of_str(
+        "Copy  (Ctrl+C)\n${off}Print  (Ctrl+P)\nShow in its folder\n${off}Set as desktop background\n-\n${off}Actual size  (1)\n${off}Fit to the window  (0)\n${off}Rotate right  (R)\n${off}Rotate left  (Shift+R)\n${show}${if s.slides { "*" } else { "" }}Slide show  (F5)\n${if s.full { "*" } else { "" }}Full screen  (F11)\n-\nMove to the Recycle Bin  (Del)"))
+    let b = view_box(s)
+    if pick == 0 { photo_do(mut s, 0) }
+    if pick == 1 { photo_do(mut s, 1) }
+    if pick == 2 { Host.open(std.bytes.of_str(photo_name(s.at.to_i64(), true)), 2) }
+    if pick == 3 { photo_do(mut s, 2) }
+    if pick == 5 { zoom_to(mut s, 1.0, b.x + b.width / 2, b.y + b.height / 2) }
+    if pick == 6 { fit_photo(mut s) }
+    if pick == 7 { turn_photo(mut s, true) }
+    if pick == 8 { turn_photo(mut s, false) }
+    if pick == 9 { toggle_slides(mut s) }
+    if pick == 10 { set_full(mut s, !s.full) }
+    if pick == 12 { photo_do(mut s, 3) }
+}
+
+/// Leaving the slide show leaves the full screen too.
+fn toggle_slides(mut s: Photo) needs { Host } {
+    if s.slides {
+        set_full(mut s, false)
+    } else if s.count > 1 {
+        set_full(mut s, true)
+        set_slides(mut s, true)
+    }
+}
+
+// ---------------------------------------------------------------- events
+
+fn on_photo(mut s: Photo, ev: Event) needs { Host } {
+    let x = ev.x.to_i64()
+    let y = ev.y.to_i64()
+    if ev.kind == EV_READY {
+        s.loading = false
+        s.across = x
+        s.down = y
+        s.error = ev.data
+        s.look = core.photo.FITTED
+        s.since = Host.now()
+        photo_title(s)
+        draw_photo(s)
+        let next: Option<u64> = if s.slides { .Some(core.photo.after(s.at, s.count)) } else { core.photo.neighbor(s.last, s.at, s.count) }
+        Host.photo_ahead(if next is .Some(n) { n.to_i32() } else { -1 })
+    } else if ev.kind == EV_TEXT {
+        draw_photo(s)
+    } else if ev.kind == EV_PICK {
+        open_album(mut s, photo_name(-1, true))
+    } else if ev.kind == EV_SIZE {
+        s.width = x
+        s.height = y
+        s.scale = ev.data
+        Host.theme(true, mut s.theme)
+        place_photo(mut s)
+    } else if ev.kind == EV_KEY {
+        s.since = Host.now()
+        photo_key(mut s, ev.x.to_i64(), ev.data)
+    } else if ev.kind == EV_WHEEL {
+        s.since = Host.now()
+        zoom_by(mut s, ev.data, x, y)
+    } else if ev.kind == EV_MOVE {
+        // Windows also sends one when only the window under the pointer changed.
+        if x == s.mouse_x && y == s.mouse_y { return }
+        s.mouse_x = x
+        s.mouse_y = y
+        let before = s.awake
+        wake(mut s)
+        if s.press == .Some(.View) {
+            s.look = core.photo.Look { zoom: s.from.zoom, x: s.from.x + (x - s.drag_x).to_f64(), y: s.from.y + (y - s.drag_y).to_f64() }
+            draw_photo(s)
+            return
+        }
+        let part = core.photo.hit(s.boxes, x, y)
+        if before && part == s.hover { return }
+        s.hover = part
+        draw_photo(s)
+    } else if ev.kind == EV_LEAVE {
+        s.hover = .None
+        draw_photo(s)
+    } else if ev.kind == EV_DOWN {
+        press_photo(mut s, x, y)
+    } else if ev.kind == EV_ENTER {
+        // The second click of two: on a button it is one more click.
+        if core.photo.hit(s.boxes, x, y) != .Some(.View) {
+            on_photo_part(mut s, core.photo.hit(s.boxes, x, y) ?? .View)
+        } else if s.look.zoom is .Some(_) {
+            fit_photo(mut s)
+        } else {
+            zoom_to(mut s, 1.0, x, y)
+        }
+    } else if ev.kind == EV_UP {
+        let part = s.press
+        s.press = .None
+        s.since = Host.now()
+        if part is .Some(p) { if core.photo.hit(s.boxes, x, y) == part { on_photo_part(mut s, p) } }
+    } else if ev.kind == EV_BLUR {
+        s.press = .None
+    } else if ev.kind == EV_RIGHT {
+        photo_menu(mut s, x, y)
+        s.since = Host.now()
+    }
+}
+
+fn press_photo(mut s: Photo, x: i64, y: i64) {
+    s.press = core.photo.hit(s.boxes, x, y)
+    s.drag_x = x
+    s.drag_y = y
+    // From where the picture really is, not from beyond its edge.
+    let b = view_box(s)
+    let zoom = s.look.zoom ?? 1.0
+    s.from = core.photo.Look {
+        zoom: s.look.zoom
+        x: core.photo.kept(s.look.x, s.across.to_f64() * zoom, b.width.to_f64())
+        y: core.photo.kept(s.look.y, s.down.to_f64() * zoom, b.height.to_f64())
+    }
+}
+
+fn on_photo_part(mut s: Photo, part: core.photo.Part) needs { Host } {
+    match part {
+        .Minimize => Host.frame_do(0)
+        .Maximize => Host.frame_do(1)
+        .Close => Host.frame_do(2)
+        .Before => go_by(mut s, false)
+        .Turn => turn_photo(mut s, true)
+        .Print => photo_do(mut s, 1)
+        .Next => go_by(mut s, true)
+        .View => {}
+    }
+}
+
+fn photo_key(mut s: Photo, key: i64, held: i64) needs { Host } {
+    let b = view_box(s)
+    let x = b.x + b.width / 2
+    let y = b.y + b.height / 2
+    if key == 0xBB { zoom_by(mut s, 120, x, y) }
+    if key == 0xBD { zoom_by(mut s, -120, x, y) }
+    if held & HELD_CTRL != 0 {
+        if key == 0x43 { photo_do(mut s, 0) }
+        if key == 0x50 { photo_do(mut s, 1) }
+        return
+    }
+    if key == 0x27 || key == 0x22 || key == 0x20 { go_by(mut s, true) }
+    if key == 0x25 || key == 0x21 || key == 0x08 { go_by(mut s, false) }
+    if key == 0x24 { show_at(mut s, 0) }
+    if key == 0x23 && s.count > 0 { show_at(mut s, s.count - 1) }
+    if key == 0x31 || key == 0x61 { zoom_to(mut s, 1.0, x, y) }
+    if key == 0x30 || key == 0x60 { fit_photo(mut s) }
+    if key == 0x52 { turn_photo(mut s, held & HELD_SHIFT == 0) }
+    if key == 0x2E { photo_do(mut s, 3) }
+    if key == 0x74 { toggle_slides(mut s) }
+    if key == 0x7A { set_full(mut s, !s.full) }
+    if key == 0x5D { photo_menu(mut s, x, y) }
+    if key == 0x1B { if s.full { set_full(mut s, false) } else { Host.frame_do(2) } }
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn hd(s: Photo, v: i64) -> i64 { core.metrics.px(v, s.scale) }
+
+fn place_photo(mut s: Photo) needs { Host } {
+    if s.width == 0 { return }
+    s.boxes = core.photo.layout(s.width, s.height, s.scale, s.full)
+    if core.photo.find(s.boxes, .Minimize) is .Some(small) {
+        if core.photo.find(s.boxes, .Maximize) is .Some(big) { Host.frame_caption(0, small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32()) }
+    } else {
+        Host.frame_caption(0, 0, 0, 0, 0)
+    }
+    photo_title(s)
+    draw_photo(s)
+}
+
+fn photo_title(s: Photo) needs { Host } {
+    Host.frame_title(std.bytes.of_str(if s.count == 0 { "Photos" } else { photo_name(s.at.to_i64(), false) }), s.theme.light != 0)
+}
+
+fn photo_facts(s: Photo) -> str {
+    if s.count == 0 { return "" }
+    let place = "${s.at + 1} of ${s.count}"
+    if s.loading || s.across == 0 { return place }
+    "${place}     ${s.across} x ${s.down}     ${core.photo.percent(spot_of(s).zoom)}%"
+}
+
+fn draw_photo(s: Photo) needs { Host } {
+    if s.width == 0 { return }
+    let c = colors(s.theme)
+    let back: u32 = if s.full { 0xFF000000 } else { c.back }
+    let font = hd(s, 12)
+    let b = view_box(s)
+    Host.panel_size(s.width.to_i32(), s.height.to_i32())
+    let spot = core.photo.Spot { zoom: 1.0, x: 0.0, y: 0.0 }
+    if s.across > 0 { spot = spot_of(s) }
+    Host.photo_draw(b.x.to_i32(), b.y.to_i32(), b.width.to_i32(), b.height.to_i32(), b.x.to_i32() + spot.x.to_i32(), b.y.to_i32() + spot.y.to_i32(), spot.zoom, back)
+    if s.across == 0 && !s.loading {
+        label(PANEL, b.x, b.y, b.width, b.height, hd(s, 14), 1, if s.full { 0xFF9A9A9A } else { c.dim }
+            if s.count == 0 { "Drop a picture or a folder here" } else { "Windows cannot open this picture (${hex(s.error)})" })
+    }
+    if !s.full {
+        fill(PANEL, 0, 0, s.width, b.y, 0, c.back)
+        let facts = photo_facts(s)
+        let room = s.width - hd(s, 42) * 3 - hd(s, 28)
+        let wide = Host.measure(font.to_i32(), 0, std.bytes.of_str(facts)).to_i64() + hd(s, 4)
+        label(PANEL, hd(s, 14), 0, room - wide - hd(s, 16), b.y, font, 0, c.text, if s.count == 0 { "Photos" } else { photo_name(s.at.to_i64(), false) })
+        label(PANEL, hd(s, 14) + room - wide, 0, wide, b.y, font, 2, c.dim, facts)
+    }
+    if s.awake && s.count > 0 {
+        if core.photo.find(s.boxes, .Before) is .Some(first) { fill(PANEL, first.x - hd(s, 4), first.y, first.width * 4 + hd(s, 8), first.height, hd(s, 8), 0xD0202020) }
+    }
+    for p in s.boxes {
+        let hot = s.hover == .Some(p.part)
+        match p.part {
+            .Minimize => photo_button(s, c, p, hot, 0xE921)
+            .Maximize => photo_button(s, c, p, hot, if Host.frame_full() { 0xE923 } else { 0xE922 })
+            .Close => {
+                if hot { fill(PANEL, p.x, p.y, p.width, p.height, 0, 0xFFC42B1C) }
+                symbol(PANEL, p.x, p.y, p.width, p.height, hd(s, 10), if hot { 0xFFFFFFFF } else { c.text }, 0xE8BB)
+            }
+            .Before => photo_control(s, p, hot, s.at > 0, 0xE76B)
+            .Turn => photo_control(s, p, hot, s.across > 0, 0xE7AD)
+            .Print => photo_control(s, p, hot, s.across > 0, 0xE749)
+            .Next => photo_control(s, p, hot, s.at + 1 < s.count, 0xE76C)
+            .View => {}
+        }
+    }
+    Host.present(PANEL)
+}
+
+fn photo_button(s: Photo, c: Colors, b: core.photo.Box, hot: bool, code: i64) needs { Host } {
+    if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, c.active) }
+    symbol(PANEL, b.x, b.y, b.width, b.height, hd(s, 10), c.text, code)
+}
+
+/// A button over the picture, the same in both themes.
+fn photo_control(s: Photo, b: core.photo.Box, hot: bool, on: bool, code: i64) needs { Host } {
+    if !s.awake || s.count == 0 { return }
+    if hot && on { fill(PANEL, b.x + hd(s, 4), b.y + hd(s, 4), b.width - hd(s, 8), b.height - hd(s, 8), hd(s, 6), 0x30FFFFFF) }
+    symbol(PANEL, b.x, b.y, b.width, b.height, hd(s, 16), if on { 0xFFFFFFFF } else { 0xFF707070 }, code)
+}

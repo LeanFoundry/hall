@@ -7,6 +7,7 @@
 /// winblood --files [folder]  the file manager
 /// winblood --tasks Task Manager
 /// winblood --disk [X:]  what takes the room on a drive
+/// winblood --photo [FILE]  a picture and the others of its folder
 /// winblood --quit   closes the running bar
 namespace bar
 
@@ -29,6 +30,8 @@ pub fn main() -> u8 {
             tasks(args.len() > 1 && args[1] == "again")
         } else if mode == "--disk" {
             disk(if args.len() > 1 { args[1].clone() } else { "" }, args.len() > 2 && args[2] == "again")
+        } else if mode == "--photo" {
+            photo(if args.len() > 1 { args[1].clone() } else { "" })
         } else if mode == "--quit" {
             if !Host.close_running() { Host.say(std.bytes.of_str("WinBlood is not running.")) }
         } else {

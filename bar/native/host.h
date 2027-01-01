@@ -80,6 +80,9 @@ bool as_admin(const wchar_t *parameters);
 // setup.c
 void start_entries(void);
 
+// photo.c
+extern const wchar_t *const photo_kinds[]; // ends with a null
+
 // shell.c
 HWND explorer_taskbar(void);
 void hide_explorer_taskbar(void);

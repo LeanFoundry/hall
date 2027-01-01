@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/dry.exe, build/tray_client.exe, build/setup_test.exe, build/tasks_test.exe, build/disk_test.exe and build/index_test.exe (see bar/native/test) from the objects of tools/build.sh.
+# Builds build/dry.exe, build/tray_client.exe, build/setup_test.exe, build/tasks_test.exe, build/disk_test.exe, build/photo_test.exe and build/index_test.exe (see bar/native/test) from the objects of tools/build.sh.
 set -eu
 cd "$(dirname "$0")/.."
 n=bar/native
@@ -12,16 +12,18 @@ gcc $flags -DSetForegroundWindow=dry_front -DGetForegroundWindow=dry_foreground 
 gcc $flags -DSetForegroundWindow=dry_front -DGetForegroundWindow=dry_foreground -DSetFocus=dry_focus -DShowWindow=dry_show '-DFILES_CLASS=L"WinBloodTestFiles"' -c $n/files.c -o build/dry_files.o &
 gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DTASKS_CLASS=L"WinBloodTestTasks"' -c $n/tasks.c -o build/dry_tasks.o &
 gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DDISK_CLASS=L"WinBloodTestDisk"' -c $n/disk.c -o build/dry_disk.o &
+gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DPHOTO_CLASS=L"WinBloodTestPhoto"' -c $n/photo.c -o build/dry_photo.o &
 gcc $flags -c $n/test/dry.c -o build/dry.o &
 wait
 wrap=
-for s in wb_act wb_launch wb_win_key wb_set_volume wb_toggle_mute wb_autostart wb_folders wb_menu wb_search wb_search_quit wb_open wb_copy wb_files_window wb_tasks_act wb_tasks_startup_set wb_tasks_service_set wb_tasks_ask wb_tasks_run wb_tasks_properties wb_tasks_admin wb_disk_admin explorer_taskbar hide_explorer_taskbar reserve_strips restore_taskbar; do wrap="$wrap -Wl,--wrap=$s"; done
-libs="-lsynchronization -lbcrypt -lws2_32 -lgdi32 -luser32 -lshell32 -lole32 -loleaut32 -ldwmapi -lshcore -lversion -liphlpapi -lpropsys -lshlwapi -luxtheme -luuid -lpdh -ldxgi -lntdll"
-gcc -static -mwindows -o build/dry.exe build/obj/*.obj build/dry_host.o build/windows.o build/dry_tray.o build/shell.o build/index.o build/dry_search.o build/dry_frame.o build/dry_files.o build/dry_tasks.o build/dry_disk.o build/setup.o build/dry.o build/res.o tools/compat.ld \
+for s in wb_act wb_launch wb_win_key wb_set_volume wb_toggle_mute wb_autostart wb_folders wb_menu wb_search wb_search_quit wb_open wb_copy wb_files_window wb_tasks_act wb_tasks_startup_set wb_tasks_service_set wb_tasks_ask wb_tasks_run wb_tasks_properties wb_tasks_admin wb_disk_admin wb_photo_do wb_photo_full explorer_taskbar hide_explorer_taskbar reserve_strips restore_taskbar; do wrap="$wrap -Wl,--wrap=$s"; done
+libs="-lsynchronization -lbcrypt -lws2_32 -lgdi32 -luser32 -lshell32 -lole32 -loleaut32 -ldwmapi -lshcore -lversion -liphlpapi -lpropsys -lshlwapi -luxtheme -luuid -lpdh -ldxgi -lntdll -lwindowscodecs"
+gcc -static -mwindows -o build/dry.exe build/obj/*.obj build/dry_host.o build/windows.o build/dry_tray.o build/shell.o build/index.o build/dry_search.o build/dry_frame.o build/dry_files.o build/dry_tasks.o build/dry_disk.o build/dry_photo.o build/setup.o build/dry.o build/res.o tools/compat.ld \
     $wrap -Wl,--gc-sections -Wl,--stack,8388608 $libs 2>&1 | grep -v drectve || true
 gcc $flags -static -o build/tray_client.exe $n/test/tray_client.c -luser32 &
 gcc $flags -static -o build/setup_test.exe $n/test/setup_test.c -lole32 -lshell32 -lshlwapi -luuid &
 gcc $flags -static -o build/tasks_test.exe $n/test/tasks_test.c -lpdh -ldxgi -lntdll -liphlpapi -ldwmapi -lshell32 -lole32 -ladvapi32 -luuid &
 gcc $flags -static -o build/disk_test.exe $n/test/disk_test.c &
+gcc $flags -static -municode -o build/photo_test.exe $n/test/photo_test.c -lwindowscodecs -lole32 -lshell32 -lshlwapi -lgdi32 -luuid &
 gcc $flags -static -municode -o build/index_test.exe $n/test/index_test.c $n/index.c &
 wait

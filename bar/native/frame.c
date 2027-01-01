@@ -1,4 +1,4 @@
-// A normal window whose title bar Blood draws, with up to two text fields. The file manager, Task Manager and Disk usage are built on it.
+// A normal window whose title bar Blood draws, with up to two text fields. The file manager, Task Manager, Disk usage and the photo viewer are built on it.
 #include "host.h"
 #include <dwmapi.h>
 #include <shellscalingapi.h>
@@ -84,7 +84,7 @@ static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         LRESULT at = DefWindowProcW(h, m, wp, lp);
         if (at != HTCLIENT) return at;
         ScreenToClient(h, &p);
-        if (!IsZoomed(h) && p.y < 4 * scale() / 100) return HTTOP;
+        if (!IsZoomed(h) && GetWindowLongW(h, GWL_STYLE) & WS_THICKFRAME && p.y < 4 * scale() / 100) return HTTOP;
         if (PtInRect(&maximize, p)) return HTMAXBUTTON; // shows the snap layouts of Windows 11
         return PtInRect(&drag, p) ? HTCAPTION : HTCLIENT;
     }
