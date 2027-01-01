@@ -112,7 +112,7 @@
   <h2 class="ts-title">How it was measured</h2>
   <dl class="facts">
   <div><dt>Where</dt><dd>Copies of one virtual PC on 2027-01-02: Windows 11 Pro build 26300.10253, 4 GB of memory, 8 processors, 1920 × 1080, no network, a new account.</dd></div>
-  <div><dt>Versions</dt><dd>WinRust 0.9.1 with the six parts that do the same work, and Hall as it will be after 0.2.0.</dd></div>
+  <div><dt>Versions</dt><dd>WinRust 0.9.1 with the six parts that do the same work, and Hall just before 0.3.0.</dd></div>
   <div><dt>Whole PC</dt><dd>Private memory of all processes, the middle of 5 readings in 40 seconds, then the average of two starts. These differed by 3.3% at most.</dd></div>
   <div><dt>After use</dt><dd>A folder and the Start menu opened and closed 20 times, then a minute of rest. Explorer may grow further in a day. That was not measured.</dd></div>
   <div><dt>As Windows comes</dt><dd>Its usual settings, apart from Tamper Protection, which was off, and hibernation, which a virtual PC does not have.</dd></div>
@@ -125,22 +125,22 @@
 <section id="install">
   <h2 class="ts-title">Ready in three steps</h2>
   <p class="lead">For Windows 11 on a processor with AVX2: Intel Haswell, AMD Zen or newer.</p>
-  <ol class="steps"><li><h3>Download, check and unpack</h3><p>Paste this in PowerShell. It unpacks the program only if its checksum is right.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands to download"><code>$zip = "hall-v0.2.0-windows-x64.zip"
-$from = "https://github.com/LeanFoundry/hall/releases/download/v0.2.0"
+  <ol class="steps"><li><h3>Download, check and unpack</h3><p>Paste this in PowerShell. It unpacks the program only if its checksum is right.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands to download"><code>$zip = "hall-v0.3.0-windows-x64.zip"
+$from = "https://github.com/LeanFoundry/hall/releases/download/v0.3.0"
 curl.exe -LO "$from/$zip" -LO "$from/SHA256SUMS"
 if ((Get-FileHash $zip).Hash -eq (Get-Content SHA256SUMS).Split(" ")[0]) {
     Expand-Archive $zip "$env:LOCALAPPDATA\Programs\Hall"
 } else { "The download is damaged. Nothing was unpacked." }</code></pre></div></li>
-  <li><h3>Look at it first</h3><p>The program is not code-signed. If SmartScreen warns, choose “More info”, then “Run anyway”. The bar appears above your taskbar as a preview and changes nothing else. Right-click it to quit.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands for the preview"><code>cd "$env:LOCALAPPDATA\Programs\Hall\hall-v0.2.0-windows-x64"
+  <li><h3>Install or update</h3><p>The program is not code-signed. If SmartScreen warns, choose “More info”, then “Run anyway”. Then choose “Install or update”, which adds Hall to the Start menu and to “Open with”. To only look at the bar, run <code>.\hall.exe --preview</code>, and right-click it to quit.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands to install"><code>cd "$env:LOCALAPPDATA\Programs\Hall\hall-v0.3.0-windows-x64"
 .\hall.exe</code></pre></div></li>
-  <li><h3>Let it take the taskbar’s place</h3><p>The settings have “Start when I sign in” and “Open folders with Hall”.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Command to use the bar"><code>.\hall.exe --live</code></pre></div></li></ol>
+  <li><h3>Let it take the taskbar’s place</h3><p>Open Hall Taskbar in the Start menu. Its settings have “Start when I sign in” and “Open folders with Hall”.</p></li></ol>
 </section>
 
 <section id="remove" class="tint">
   <h2 class="ts-title">Easy to undo</h2>
-  <div class="split wide-right"><ol class="num"><li>In the settings, switch off “Start when I sign in”, “Open folders with Hall” and “Replace Explorer from the next sign-in”.</li><li>Run <code>hall.exe --quit</code>. The Windows taskbar comes back.</li><li>Run the commands shown here in PowerShell.</li><li>Delete the folder with the program.</li></ol><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands to remove"><code>Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hall *.lnk"
-Remove-Item -Recurse HKCU:\Software\Classes\Hall.Photo
-Remove-Item -Recurse "$env:APPDATA\Hall"</code></pre></div></div>
+  <div class="split wide-right"><ol class="num"><li>In Hall Tuning, switch on again what you switched off there.</li><li>Run <code>hall.exe</code> and choose “Uninstall”. The Windows taskbar or Explorer comes back.</li><li>Delete the folder with the program.</li><li>Run the commands shown here in PowerShell. They delete what Hall remembered.</li></ol><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands to remove"><code>Remove-Item -Recurse "$env:APPDATA\Hall"
+# as administrator, if you used Hall Tuning
+Remove-Item -Recurse HKLM:\SOFTWARE\Hall</code></pre></div></div>
 </section>
 
 <section id="limits" class="forest">
