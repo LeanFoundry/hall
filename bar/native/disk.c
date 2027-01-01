@@ -98,10 +98,14 @@ static void count_once(Scan *s, uint32_t id, uint64_t number) {
     if (!l->number) {
         *l = (Link){ number, id };
         s->linked_count++;
-    } else if (better(s, id, l->id)) {
-        node(s, l->id)->size = 0;
-        l->id = id;
-    } else node(s, id)->size = 0;
+        return;
+    }
+    // Windows brings the size in a folder's list up to date only for the name through which the file was written.
+    int64_t size = max(node(s, l->id)->size, node(s, id)->size);
+    uint32_t other = id;
+    if (better(s, id, l->id)) { other = l->id; l->id = id; }
+    node(s, other)->size = 0;
+    node(s, l->id)->size = size;
 }
 
 static int path_of(const Scan *s, uint32_t id, wchar_t *out, int cap) {

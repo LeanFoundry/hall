@@ -127,6 +127,17 @@ int main(int argc, char **argv) {
         scan_free(s);
     }
 
+    // Windows may list a name of such a file with an old size.
+    for (int turn = 0; turn < 2; turn++) {
+        Scan *s = scan_make(base);
+        s->numbers = true;
+        Found old = { 0, 7, 0, 1, false, false }, right = { 100, 7, 1, 1, false, false };
+        add(s, 0, turn ? &old : &right, "ab"); // 1
+        add(s, 0, turn ? &right : &old, "ab"); // 2
+        check(node(s, 1)->size + node(s, 2)->size == 100, "an old size does not hide the right one");
+        scan_free(s);
+    }
+
     Scan *stopped = scan_make(base);
     stopped->cancelled = true;
     scan_run(stopped);
