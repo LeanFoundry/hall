@@ -12,6 +12,7 @@ enum { READERS = 6, LONGEST_PATH = 32768, BUFFER = 1 << 16, MAX_FOUND = BUFFER /
 
 // `first` and `next` chain the entries of a folder; 0 ends the chain, as the root is in none.
 typedef struct { int64_t size; uint32_t parent, name, first, next; uint16_t length; bool folder; } Node;
+typedef struct { uint64_t number; uint32_t id; } Link; // a file by its number on the drive, and the entry that has its size
 typedef struct { size_t backed; void *base; } Store; // address space for the most there can be, memory as it grows
 
 typedef struct {
@@ -19,7 +20,7 @@ typedef struct {
     Store nodes, names, folders;  // `folders` are still to be listed
     uint32_t count, waiting, working, skipped;
     size_t names_end;
-    uint64_t *linked;             // the files counted so far, by their number on the drive: a second name adds nothing
+    Link *linked;                 // the files counted so far: a second name adds nothing
     uint32_t linked_size, linked_count;
     bool numbers;                 // the drive numbers its files
     volatile bool cancelled;
@@ -59,28 +60,48 @@ static void scan_free(Scan *s) {
     free(s);
 }
 
-// True the first time a file is met.
-static bool first_name(Scan *s, uint64_t number) {
-    if (!s->numbers || !number) return true;
+static Link *place_of(Link *in, uint32_t size, uint64_t number) {
+    uint32_t k = (uint32_t)(number * 0x9E3779B97F4A7C15ull >> 32) & (size - 1);
+    while (in[k].number && in[k].number != number) k = (k + 1) & (size - 1);
+    return &in[k];
+}
+
+static int depth(const Scan *s, uint32_t id) { int n = 0; for (; id; id = node(s, id)->parent) n++; return n; }
+
+// Which of a file's names gets its size: the one nearest to the top, as in System32 and not in WinSxS. Otherwise the names decide,
+// from the last part up, so that it is the same one however the threads met them.
+static bool better(const Scan *s, uint32_t a, uint32_t b) {
+    int x = depth(s, a), y = depth(s, b);
+    if (x != y) return x < y;
+    for (; a != b; a = node(s, a)->parent, b = node(s, b)->parent) {
+        const Node *p = node(s, a), *q = node(s, b);
+        int order = memcmp((char *)s->names.base + p->name, (char *)s->names.base + q->name, min(p->length, q->length));
+        if (!order) order = p->length - q->length;
+        if (order) return order < 0;
+    }
+    return false;
+}
+
+// Gives the size of a file with several names to one of them.
+static void count_once(Scan *s, uint32_t id, uint64_t number) {
+    if (!s->numbers || !number) return;
     if (s->linked_count * 2 >= s->linked_size) {
         uint32_t size = s->linked_size ? s->linked_size * 2 : 1 << 16;
-        uint64_t *larger = calloc(size, sizeof *larger);
+        Link *larger = calloc(size, sizeof *larger);
         if (!larger) ExitProcess(3);
-        for (uint32_t i = 0; i < s->linked_size; i++) {
-            if (!s->linked[i]) continue;
-            uint32_t k = (uint32_t)(s->linked[i] * 0x9E3779B97F4A7C15ull >> 32) & (size - 1);
-            while (larger[k]) k = (k + 1) & (size - 1);
-            larger[k] = s->linked[i];
-        }
+        for (uint32_t i = 0; i < s->linked_size; i++) if (s->linked[i].number) *place_of(larger, size, s->linked[i].number) = s->linked[i];
         free(s->linked);
         s->linked = larger;
         s->linked_size = size;
     }
-    uint32_t k = (uint32_t)(number * 0x9E3779B97F4A7C15ull >> 32) & (s->linked_size - 1);
-    for (; s->linked[k]; k = (k + 1) & (s->linked_size - 1)) if (s->linked[k] == number) return false;
-    s->linked[k] = number;
-    s->linked_count++;
-    return true;
+    Link *l = place_of(s->linked, s->linked_size, number);
+    if (!l->number) {
+        *l = (Link){ number, id };
+        s->linked_count++;
+    } else if (better(s, id, l->id)) {
+        node(s, l->id)->size = 0;
+        l->id = id;
+    } else node(s, id)->size = 0;
 }
 
 static int path_of(const Scan *s, uint32_t id, wchar_t *out, int cap) {
@@ -110,8 +131,9 @@ static void add(Scan *s, uint32_t parent, const Found *f, const char *names) {
     back(&s->nodes, (s->count + 1) * sizeof(Node));
     back(&s->names, s->names_end + f->length);
     memcpy((char *)s->names.base + s->names_end, names + f->name, f->length);
-    *node(s, s->count) = (Node){ .size = f->folder || first_name(s, f->number) ? f->size : 0, .parent = parent, .name = (uint32_t)s->names_end, .length = f->length, .folder = f->folder };
+    *node(s, s->count) = (Node){ .size = f->size, .parent = parent, .name = (uint32_t)s->names_end, .length = f->length, .folder = f->folder };
     s->names_end += f->length;
+    if (!f->folder) count_once(s, s->count, f->number);
     if (f->enter) {
         back(&s->folders, (s->waiting + 1) * sizeof(uint32_t));
         ((uint32_t *)s->folders.base)[s->waiting++] = s->count;

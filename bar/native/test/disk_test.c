@@ -110,6 +110,23 @@ int main(int argc, char **argv) {
     wb_disk_info(&d);
     check(d.entries == 2010 && !d.skipped && d.total > d.free, "the numbers below the map");
 
+    // A file with several names, met in both orders: the name nearest to the top gets the size, then always the same one.
+    for (int turn = 0; turn < 2; turn++) {
+        Scan *s = scan_make(base);
+        s->numbers = true;
+        const char *names = "folderaabb";
+        Found folder = { .name = 0, .length = 6, .folder = true }, a = { 100, 7, 6, 2, false, false }, b = { 100, 7, 8, 2, false, false };
+        add(s, 0, &folder, names);             // 1
+        add(s, 1, turn ? &a : &b, names);      // 2
+        add(s, 1, turn ? &b : &a, names);      // 3
+        check(node(s, turn ? 2 : 3)->size == 100 && node(s, turn ? 3 : 2)->size == 0, "the same name gets the size in any order");
+        add(s, 0, &b, names);                  // 4
+        check(node(s, 4)->size == 100 && !node(s, 2)->size && !node(s, 3)->size, "the name nearest to the top gets the size");
+        add(s, 1, &a, names);                  // 5
+        check(node(s, 4)->size == 100 && !node(s, 5)->size, "and keeps it");
+        scan_free(s);
+    }
+
     Scan *stopped = scan_make(base);
     stopped->cancelled = true;
     scan_run(stopped);
