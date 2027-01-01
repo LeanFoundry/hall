@@ -2,6 +2,8 @@
 namespace bar
 
 const HOME: str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+const LINUX: str = "::{B2B4A4D1-2754-4140-A2EB-9A76D9D7CDC6}"
+const NETWORK: str = "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
 const BIN: str = "::{645FF040-5081-101B-9F08-00AA002F954E}"
 
 const HELD_CTRL: i64 = 1
@@ -119,6 +121,11 @@ fn load_places(mut s: Files) needs { Host } {
         if c.len() == 3 { s.places.push(Row2 { name: c[0].clone(), place: c[1].clone(), pinned: false, used: std.num.parse_i64(c[2]) ?? -1 }) }
     }
     s.gaps.push(s.places.len())
+    // Linux has no name on a PC without WSL.
+    for p in [LINUX, NETWORK] {
+        let name = place_name(p)
+        if name.len() > 0 { s.places.push(Row2 { name, place: p.clone(), pinned: false, used: -1 }) }
+    }
     s.places.push(Row2 { name: place_name(BIN), place: BIN, pinned: false, used: -1 })
 }
 

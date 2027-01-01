@@ -71,7 +71,7 @@ It lists the names on all fixed drives at start, without administrator rights, a
 
 "Open folders with WinBlood" in the bar's menu makes Win+E and every opened folder come here, for the current user; clicking it again gives them back to Explorer.
 
-The list is Windows' own, so its menus, dragging, copying, renaming and undo are the usual ones. Around it: tabs, a path to click or type, a filter and pinned folders (right-click a folder in the left pane). `%APPDATA%\WinBlood\files.txt` keeps the pins and the window's place.
+The list is Windows' own, so its menus, dragging, copying, renaming and undo are the usual ones. Around it: tabs, a path to click or type, a filter, drives, Linux (WSL), the network and pinned folders (right-click a folder in the left pane). `%APPDATA%\WinBlood\files.txt` keeps the pins and the window's place.
 
 | Key | What it does |
 | --- | --- |

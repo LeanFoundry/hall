@@ -1,4 +1,4 @@
-// The fast way to fill a box, compared pixel by pixel with the plain formula.
+// The fast way to fill a box, compared pixel by pixel with the plain formula. Then the names of the places in the left pane of Files.
 #include "../host.c"
 
 static uint32_t plain[64 * 48], made[64 * 48];
@@ -14,6 +14,8 @@ static void plain_fill(int x, int y, int w, int h, int radius, uint32_t color) {
     }
 }
 
+size_t wb_files_name(const uint8_t *place, size_t len, uint8_t *out, size_t cap);
+
 int main(void) {
     static const int boxes[][5] = { { 0, 0, 64, 48, 0 }, { 5, 4, 40, 30, 8 }, { -6, -5, 30, 20, 6 }, { 50, 40, 30, 30, 10 }, { 3, 3, 9, 9, 5 }, { 10, 10, 1, 20, 0 }, { 70, 0, 5, 5, 0 } };
     static const uint32_t colors[] = { 0xFF0078D4, 0x800078D4, 0x10FFFFFF, 0x00FFFFFF };
@@ -25,6 +27,15 @@ int main(void) {
         wb_fill(PANEL, boxes[b][0], boxes[b][1], boxes[b][2], boxes[b][3], boxes[b][4], colors[c]);
         checks++;
         if (memcmp(plain, made, sizeof plain)) { failed++; printf("FAILED box %d, color %08X\n", b, colors[c]); }
+    }
+    // Files leaves out a place without a name, as Linux is on a PC without WSL.
+    static const char *places[] = { "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "::{11111111-2222-3333-4444-555555555555}" };
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    for (int i = 0; i < 3; i++) {
+        uint8_t name[256];
+        size_t n = wb_files_name((const uint8_t *)places[i], strlen(places[i]), name, sizeof name);
+        checks++;
+        if ((n > 0) != (i < 2)) { failed++; printf("FAILED name of %s: %zu bytes\n", places[i], n); }
     }
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
