@@ -38,6 +38,22 @@ static int find(const wchar_t *tag) {
     return -1;
 }
 
+// The colour in the middle of an icon's upper edge, and a number that tells its picture from others.
+static void look(const wchar_t *id, uint32_t *edge, uint64_t *sum) {
+    ICONINFO info = {};
+    uint32_t bits[32 * 32] = {};
+    BITMAPINFO how = { { sizeof(BITMAPINFOHEADER), 32, -32, 1, 32, BI_RGB } };
+    HDC dc = GetDC(nullptr);
+    GetIconInfo(app_icon(id, L"", 32), &info);
+    GetDIBits(dc, info.hbmColor, 0, 32, bits, &how, DIB_RGB_COLORS);
+    ReleaseDC(nullptr, dc);
+    DeleteObject(info.hbmColor);
+    DeleteObject(info.hbmMask);
+    *edge = bits[16];
+    *sum = 0;
+    for (int i = 0; i < 32 * 32; i++) *sum = *sum * 31 + bits[i];
+}
+
 int main(void) {
     wchar_t profile[1600];
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -69,6 +85,17 @@ int main(void) {
     }
     check(wb_panels_join(-1, nullptr, 0) == 2, "no network to join");
     printf("%d adapters, %d networks, Wi-Fi state %d\n", adapters, networks, wb_panels_wifi());
+
+    // Windows' own senders have no entry in Start, only a picture they registered.
+    uint32_t edge;
+    uint64_t none, settings, update, wireless;
+    look(L"Hall.Test.Nobody", &edge, &none);
+    look(L"Windows.SystemToast.LowDisk", &edge, &settings);
+    check(settings != none && !(edge >> 24), "the picture a sender registered");
+    look(L"Windows.SystemToast.WindowsUpdate.MoNotification", &edge, &update);
+    check(update != none && update != settings && edge == 0xFF0067C0, "a white picture is on a plate");
+    look(L"Windows.SystemToast.WiFiNetworkManager", &edge, &wireless);
+    check(wireless != none && wireless != update, "a picture inside Windows' resources");
 
     check(!wb_panels_news(), "no pop-ups of our own beside Explorer");
     alone = true;

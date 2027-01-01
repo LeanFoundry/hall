@@ -117,12 +117,12 @@ void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_
      *__imp_dry_show = dry_show, *__imp_dry_foreground = dry_foreground;
 
 // With DRY_SAMPLE set the panels show sound, a battery and notifications that this PC may not have.
-typedef struct { const char *name, *xml; int32_t kind, value, flags; } Sample;
-static const Sample sounds[] = { { "Speakers (Realtek Audio)", "", 0, 0, 1 }, { "Headphones (USB)", "", 0, 0, 0 }, { "Music", "", 1, 62, 0 }, { "Browser", "", 1, 100, 0 }, { "System sounds", "", 1, 30, 1 } };
+typedef struct { const char *name, *xml; int32_t kind, value, flags; const wchar_t *app; } Sample; // `app`: whose icon it has
+static const Sample sounds[] = { { "Speakers (Realtek Audio)", "", 0, 0, 1 }, { "Headphones (USB)", "", 0, 0, 0 }, { "Windows Media Player", "", 1, 62, 0, L"Microsoft.Windows.MediaPlayer32" }, { "Microsoft Edge", "", 1, 100, 0, L"MSEdge" }, { "System sounds", "", 1, 30, 1 } };
 static const Sample notes[] = {
-    { "Calendar", "<toast launch='a'><visual><binding template='ToastGeneric'><text>Design review</text><text>Today at 3:00 PM in the small room, bring the drawings of the new entrance</text></binding></visual></toast>", 0, 40, 0 },
-    { "Backup", "<toast><visual><binding template='ToastGeneric'><text>Backup finished</text><text>1,204 files</text></binding></visual></toast>", 0, 7300, 0 },
-    { "Mail", "<toast><visual><binding template='ToastGeneric'><text>Lunch &amp; learn</text><text>Friday</text></binding></visual></toast>", 0, 90000, 0 },
+    { "Microsoft Edge", "<toast launch='a'><visual><binding template='ToastGeneric'><text>Design review</text><text>Today at 3:00 PM in the small room, bring the drawings of the new entrance</text></binding></visual></toast>", 0, 40, 0, L"MSEdge" },
+    { "Windows Backup", "<toast><visual><binding template='ToastGeneric'><text>Backup finished</text><text>1,204 files</text></binding></visual></toast>", 0, 7300, 0, L"MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WindowsBackup" },
+    { "Windows Update", "<toast><visual><binding template='ToastGeneric'><text>Restart &amp; update</text><text>Friday</text></binding></visual></toast>", 0, 90000, 0, L"Windows.SystemToast.WindowsUpdate.MoNotification" },
 };
 static const Sample *samples;
 typedef struct { int32_t kind, value, flags; int64_t icon; } SampleRow;
@@ -138,7 +138,7 @@ int32_t __wrap_wb_panels_load(int32_t what) {
 }
 void __wrap_wb_panels_row(int32_t i, SampleRow *out) {
     if (!samples) { __real_wb_panels_row(i, out); return; }
-    *out = (SampleRow){ samples[i].kind, samples[i].value, samples[i].flags, (int64_t)(intptr_t)LoadIconW(nullptr, IDI_APPLICATION) };
+    *out = (SampleRow){ samples[i].kind, samples[i].value, samples[i].flags, samples[i].app ? (int64_t)(intptr_t)app_icon(samples[i].app, L"", 32) : 0 };
 }
 size_t __wrap_wb_panels_text(int32_t i, int32_t field, uint8_t *out, size_t cap) {
     if (!samples) return __real_wb_panels_text(i, field, out, cap);

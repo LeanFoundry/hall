@@ -7,7 +7,9 @@
 #include <propsys.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <shobjidl.h>
+#include <wincodec.h>
 
 typedef struct { int64_t handle; uint32_t facts; } WindowInfo;
 
@@ -211,6 +213,75 @@ HICON item_icon(const wchar_t *path, int size) {
     return icon;
 }
 
+// The picture in `file`, scaled to fill the middle `inner` pixels of a square of `size`. False when it cannot be read.
+static bool read_picture(const wchar_t *file, int size, int inner, uint32_t *bits) {
+    IWICImagingFactory *codecs = nullptr;
+    IWICBitmapDecoder *from = nullptr;
+    IWICBitmapFrameDecode *first = nullptr;
+    IWICFormatConverter *plain = nullptr;
+    IWICBitmapScaler *sized = nullptr;
+    UINT w = 0, h = 0;
+    HRESULT r = CoCreateInstance(&CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&codecs);
+    if (SUCCEEDED(r)) r = IWICImagingFactory_CreateDecoderFromFilename(codecs, file, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &from);
+    if (SUCCEEDED(r)) r = IWICBitmapDecoder_GetFrame(from, 0, &first);
+    if (SUCCEEDED(r)) r = IWICBitmapFrameDecode_GetSize(first, &w, &h);
+    if (SUCCEEDED(r)) r = IWICImagingFactory_CreateFormatConverter(codecs, &plain);
+    if (SUCCEEDED(r)) r = IWICFormatConverter_Initialize(plain, (IWICBitmapSource *)first, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom);
+    if (SUCCEEDED(r)) r = IWICImagingFactory_CreateBitmapScaler(codecs, &sized);
+    if (SUCCEEDED(r)) {
+        UINT longest = max(max(w, h), 1);
+        w = max(w * (UINT)inner / longest, 1);
+        h = max(h * (UINT)inner / longest, 1);
+        r = IWICBitmapScaler_Initialize(sized, (IWICBitmapSource *)plain, w, h, WICBitmapInterpolationModeFant);
+    }
+    memset(bits, 0, (size_t)(size * size) * 4);
+    if (SUCCEEDED(r)) {
+        size_t skip = ((size_t)size - h) / 2 * (size_t)size + ((size_t)size - w) / 2;
+        r = IWICBitmapScaler_CopyPixels(sized, nullptr, (UINT)size * 4, (UINT)(((size_t)size * (h - 1) + w) * 4), (BYTE *)(bits + skip));
+    }
+    if (sized) IWICBitmapScaler_Release(sized);
+    if (plain) IWICFormatConverter_Release(plain);
+    if (first) IWICBitmapFrameDecode_Release(first);
+    if (from) IWICBitmapDecoder_Release(from);
+    if (codecs) IWICImagingFactory_Release(codecs);
+    return SUCCEEDED(r);
+}
+
+// The picture that a sender of notifications without an entry in Start registered, as Windows' own ones do.
+static HICON sender_icon(const wchar_t *id, int size) {
+    wchar_t key[MAX_PATH + 50], file[600] = L"", name[620];
+    DWORD bytes = sizeof file;
+    swprintf(key, MAX_PATH + 50, L"Software\\Classes\\AppUserModelId\\%ls", id);
+    if (RegGetValueW(HKEY_CURRENT_USER, key, L"IconUri", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, file, &bytes)) {
+        bytes = sizeof file;
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"IconUri", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, file, &bytes)) return nullptr;
+    }
+    // "@{file?resource}" names a picture in a program's resources; without a file it is one of Windows'.
+    swprintf(name, 620, wcsncmp(file, L"ms-resource:", 12) ? L"%ls" : L"@{Windows?%ls}", file);
+    if (!wcsncmp(name, L"@{", 2) && FAILED(SHLoadIndirectString(name, file, 600, nullptr))) return nullptr;
+    HICON icon = nullptr;
+    uint32_t *bits = malloc((size_t)(size * size) * 4);
+    if (!bits) ExitProcess(3);
+    if (read_picture(file, size, size, bits)) {
+        // Many are white and nothing else, made for a plate of Windows' own: without one they cannot be seen on a light panel.
+        bool white = true;
+        for (int i = 0; i < size * size; i++) if (bits[i] >> 24 > 127 && ((bits[i] & 0xFF) < 230 || (bits[i] >> 8 & 0xFF) < 230 || (bits[i] >> 16 & 0xFF) < 230)) white = false;
+        if (white && read_picture(file, size, size * 5 / 8, bits)) {
+            for (int i = 0; i < size * size; i++) {
+                uint32_t a = bits[i] >> 24, r = 0, g = 0x67, b = 0xC0;
+                bits[i] = 0xFF000000 | (r + (255 - r) * a / 255) << 16 | (g + (255 - g) * a / 255) << 8 | (b + (255 - b) * a / 255);
+            }
+        }
+        HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr), color = CreateBitmap(size, size, 1, 32, bits);
+        ICONINFO info = { TRUE, 0, 0, mask, color };
+        icon = CreateIconIndirect(&info);
+        DeleteObject(mask);
+        DeleteObject(color);
+    }
+    free(bits);
+    return icon;
+}
+
 // Kept for the life of the bar: one per program and size.
 HICON app_icon(const wchar_t *key, const wchar_t *exe, int size) {
     typedef struct App { struct App *next; int size; HICON icon; wchar_t key[MAX_PATH]; } App;
@@ -225,6 +296,7 @@ HICON app_icon(const wchar_t *key, const wchar_t *exe, int size) {
         wchar_t path[MAX_PATH + 32];
         swprintf(path, MAX_PATH + 32, L"shell:AppsFolder\\%ls", key);
         a->icon = item_icon(path, size);
+        if (!a->icon) a->icon = sender_icon(key, size);
     }
     if (!a->icon && exe[0]) PrivateExtractIconsW(exe, 0, size, size, &a->icon, nullptr, 1, 0);
     if (!a->icon) a->icon = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
