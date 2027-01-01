@@ -1,4 +1,4 @@
-// The fast way to fill a box, compared pixel by pixel with the plain formula. Then the names of the places in the left pane of Files.
+// The fast way to fill a box, compared pixel by pixel with the plain formula. Then the names of the places in the left pane of Files, and the id of a window.
 #include "../host.c"
 
 static uint32_t plain[64 * 48], made[64 * 48];
@@ -15,6 +15,12 @@ static void plain_fill(int x, int y, int w, int h, int radius, uint32_t color) {
 }
 
 size_t wb_files_name(const uint8_t *place, size_t len, uint8_t *out, size_t cap);
+int32_t wb_windows(void);
+size_t wb_window_text(int64_t window, int32_t field, uint8_t *out, size_t cap);
+
+static bool before(MSG *) { return false; }
+static bool message(UINT, WPARAM, LPARAM) { return false; }
+static bool field_message(int, UINT, WPARAM) { return false; }
 
 int main(void) {
     static const int boxes[][5] = { { 0, 0, 64, 48, 0 }, { 5, 4, 40, 30, 8 }, { -6, -5, 30, 20, 6 }, { 50, 40, 30, 30, 10 }, { 3, 3, 9, 9, 5 }, { 10, 10, 1, 20, 0 }, { 70, 0, 5, 5, 0 } };
@@ -37,6 +43,14 @@ int main(void) {
         checks++;
         if ((n > 0) != (i < 2)) { failed++; printf("FAILED name of %s: %zu bytes\n", places[i], n); }
     }
+    // The bar starts one more window by the id it reads from an open one.
+    uint8_t id[64];
+    frame_make(&(Frame){ L"WinBloodTest", L"WinBlood.Files", SIID_FOLDER, 200, 100, 100, 100, before, message, field_message }, &(BarInfo){});
+    SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    wb_windows();
+    size_t n = wb_window_text((int64_t)(intptr_t)window, 1, id, sizeof id);
+    checks++;
+    if (n != 14 || memcmp(id, "WinBlood.Files", 14)) { failed++; printf("FAILED id of a window: %.*s\n", (int)n, id); }
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

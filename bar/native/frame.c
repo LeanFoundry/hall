@@ -1,6 +1,8 @@
 // A normal window whose title bar Blood draws, with up to two text fields. The file manager, Task Manager, Disk usage, the photo viewer and the settings are built on it.
 #include "host.h"
 #include <dwmapi.h>
+#include <propkey.h>
+#include <propsys.h>
 #include <shellscalingapi.h>
 #include <shlobj.h>
 #include <uxtheme.h>
@@ -134,6 +136,15 @@ static bool near_monitor(BarInfo at) {
     return MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr;
 }
 
+// Other programs cannot read the id of a process. The bar needs it to start one more window of this kind.
+static void tell_id(void) {
+    IPropertyStore *store = nullptr;
+    PROPVARIANT value = { .vt = VT_LPWSTR, .pwszVal = (wchar_t *)kind.id };
+    if (FAILED(SHGetPropertyStoreForWindow(window, &IID_IPropertyStore, (void **)&store))) return;
+    IPropertyStore_SetValue(store, &PKEY_AppUserModel_ID, &value);
+    IPropertyStore_Release(store);
+}
+
 // Makes the window without showing it. `at` with width 0 lets Windows choose; its `scale` is 1 for a maximized window.
 void frame_make(const Frame *what, const BarInfo *at) {
     kind = *what;
@@ -152,6 +163,7 @@ void frame_make(const Frame *what, const BarInfo *at) {
     window = CreateWindowExW(0, kind.class, nullptr, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, place.x, place.y, place.width, place.height, nullptr, nullptr, self, nullptr);
     if (!window) ExitProcess(3);
     surfaces[PANEL].hwnd = window;
+    tell_id();
     if (place.x == CW_USEDEFAULT) { // the first size is for 100%, and Windows may have put the corner far to the right
         MONITORINFO m = { .cbSize = sizeof m };
         RECT r;
