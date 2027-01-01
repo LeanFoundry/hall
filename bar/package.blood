@@ -1,0 +1,15 @@
+/// The taskbar itself: `bar.main` decides and draws, `native/*.c` talks to Windows.
+Package {
+    name: "bar"
+    entry: "bar.main"
+    caps: [.Fs, .Env]
+    deps: [Dep { name: "core" }]
+    ffi: Ffi {
+        symbols: ["wb_*"]
+        windows: Link {
+            c_sources: ["native/host.c", "native/windows.c", "native/tray.c", "native/shell.c"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c23"]
+        }
+    }
+}

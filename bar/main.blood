@@ -1,0 +1,389 @@
+/// Start-up, the event loop, and what each click does.
+///
+/// winblood          a preview above the taskbar in use: changes nothing else
+/// winblood --live   the guard: runs the bar in place of the Windows taskbar and puts that back at the end
+/// winblood --bar N  the bar itself, started by the guard; N is the taskbar state to restore
+/// winblood --quit   closes the running bar
+namespace bar
+
+const HOVER_MS: i64 = 450
+const LEAVE_MS: i64 = 350
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Host } {
+        let args = std.os.args()
+        let mode = if args.len() > 0 { args[0].clone() } else { "" }
+        if mode == "--live" { return guard() }
+        if mode == "--bar" {
+            let state = if args.len() > 1 { std.num.parse_i64(args[1]) ?? 2 } else { 2 }
+            run(true, state.to_i32())
+        } else if mode == "--quit" {
+            if !Host.close_running() { Host.say(std.bytes.of_str("WinBlood is not running.")) }
+        } else {
+            run(false, 2)
+        }
+        0
+    }
+}
+
+fn guard() -> u8 needs { Host } {
+    let buf: [u8; 256] = [0; 256]
+    let n = Host.other_taskbar(mut buf)
+    if n > 0 {
+        let name = std.text.from_utf8_lossy(buf[0..n])
+        Host.say(std.bytes.of_str("${name} already replaces the Windows taskbar. Close it first, then start WinBlood again."))
+        return 1
+    }
+    let state = Host.taskbar_state()
+    let restarts: i64 = 0
+    loop {
+        let seconds: i32 = 0
+        let code = Host.run_bar(state, mut seconds)
+        if seconds.to_i64() >= core.guard.STABLE_SECONDS { restarts = 0 }
+        Host.restore(state)
+        if core.guard.after(code, restarts) == .Stop {
+            if code != 0 && code != 1 && code != 0xFFFFFFFF {
+                Host.say(std.bytes.of_str("WinBlood stopped working several times (code ${code}). The Windows taskbar is back."))
+            }
+            return 0
+        }
+        restarts += 1
+    }
+}
+
+fn run(live: bool, state: i32) needs { Host, std.sys.Env, std.sys.Fs } {
+    Host.start(live, state)
+    let config = read_config()
+    let buttons: Vec<core.apps.Button> = []
+    for p in config.pins {
+        buttons.push(core.apps.Button { key: p.key.clone(), exe: p.exe.clone(), name: p.name.clone(), pinned: true, windows: [] })
+    }
+    let s = State {
+        live, config, bars: [], buttons, shown: [], hidden: [], flashing: [], foreground: 0
+        status: Status { volume: -1, muted: 0, network: 0, battery: -1, charging: 0 }
+        theme: Theme { light: 0, accent: 0xFF0078D4 }
+        clock: "", checked: 0, hover: .None, since: 0, quiet: false, press: .None, press_x: 0, dragged: false
+        panel: .Closed, panel_bar: 0, in_panel: false, cells: [], cell: .None, dirty: true
+    }
+    load_status(mut s)
+    load_bars(mut s)
+    loop {
+        if Host.now() - s.checked >= 1000 { load_status(mut s) }
+        settle(mut s)
+        if s.dirty { draw_bars(mut s) }
+        let waiting = s.panel != .Closed || (s.hover is .Some(_) && !s.quiet)
+        let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+        if !Host.next(mut ev, if waiting { 60 } else { 1000 }) { continue }
+        if ev.kind == EV_QUIT { break }
+        handle(mut s, ev)
+    }
+    Host.stop()
+}
+
+fn handle(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
+    if ev.kind == EV_WINDOWS {
+        load_windows(mut s)
+        // The open list shows windows by position: start over when they change.
+        if s.panel is .Windows(_) { close_panel(mut s) }
+    } else if ev.kind == EV_TRAY {
+        load_tray(mut s)
+        if s.panel is .Tray {
+            if s.hidden.len() > 0 { reopen_tray(mut s) } else { close_panel(mut s) }
+        }
+    } else if ev.kind == EV_SCREEN {
+        close_panel(mut s)
+        s.hover = .None
+        load_bars(mut s)
+    } else if ev.kind == EV_FLASH {
+        if ev.data != s.foreground && !s.flashing.contains(ev.data) { s.flashing.push(ev.data) }
+        s.dirty = true
+    } else if ev.surface == PANEL {
+        on_panel(mut s, ev)
+    } else if ev.surface >= 0 && ev.surface.to_u64() < s.bars.len() {
+        on_bar(mut s, ev)
+    }
+}
+
+fn spot(s: State, ev: Event) -> Option<Spot> needs { Host } {
+    if core.layout.hit(slots(s, ev.surface), ev.x.to_i64()) is .Some(slot) { return .Some(Spot { surface: ev.surface, part: slot.part }) }
+    .None
+}
+
+fn close_panel(mut s: State) needs { Host } {
+    if s.panel == .Closed { return }
+    s.panel = .Closed
+    s.in_panel = false
+    s.cells = []
+    s.cell = .None
+    Host.panel_hide()
+}
+
+fn slot_of(s: State, at: Spot) -> Option<core.layout.Slot> needs { Host } { core.layout.find(slots(s, at.surface), at.part) }
+
+fn reopen_tray(mut s: State) needs { Host } {
+    if slot_of(s, Spot { surface: s.panel_bar, part: .Chevron }) is .Some(slot) {
+        let surface = s.panel_bar
+        show_tray(mut s, surface, slot)
+    }
+}
+
+/// Opens and closes tooltips and previews as time passes.
+fn settle(mut s: State) needs { Host } {
+    let now = Host.now()
+    if s.panel is .Tray {
+        if Host.pressed_elsewhere() { close_panel(mut s) }
+        return
+    }
+    let .Some(at) = s.hover else {
+        if s.panel != .Closed && !s.in_panel && now - s.since >= LEAVE_MS { close_panel(mut s) }
+        return
+    }
+    if s.quiet || s.press is .Some(_) || s.panel != .Closed || now - s.since < HOVER_MS { return }
+    let .Some(slot) = slot_of(s, at) else { return }
+    if at.part is .App(i) {
+        if s.buttons[i].windows.len() > 0 {
+            show_windows(mut s, at.surface, slot, i)
+            return
+        }
+    }
+    let text = tip(s, at.part)
+    if text.len() > 0 { show_tip(mut s, at.surface, slot, text) }
+}
+
+fn tip(s: State, part: core.layout.Part) -> str needs { Host } {
+    match part {
+        .Start => "Start"
+        .App(i) => s.buttons[i].name.clone()
+        .Chevron => "Show hidden icons"
+        .Tray(i) => tray_text(s.shown[i].id, 0)
+        .Network => if s.status.network == 2 { "Wi-Fi connected" } else if s.status.network == 1 { "Network connected" } else { "No network" }
+        .Volume => if s.status.volume < 0 { "No speaker" } else if s.status.muted != 0 { "Muted" } else { "Volume ${s.status.volume}%" }
+        .Battery => if s.status.charging != 0 { "Battery ${s.status.battery}%, plugged in" } else { "Battery ${s.status.battery}%" }
+        .Clock => clock_text(true)
+    }
+}
+
+fn on_bar(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
+    let now = Host.now()
+    if ev.kind == EV_LEAVE {
+        s.hover = .None
+        s.since = now
+        s.quiet = false
+        s.dirty = true
+        return
+    }
+    let at = spot(s, ev)
+    if ev.kind == EV_MOVE {
+        if s.press is .Some(held) { drag(mut s, held, ev) }
+        if at == s.hover { return }
+        s.hover = at
+        s.dirty = true
+        s.quiet = false
+        // From one preview straight to the next; anything else waits again.
+        let browsing = s.panel is .Windows(_)
+        if !(s.panel is .Tray) { close_panel(mut s) }
+        s.since = if browsing { now - HOVER_MS } else { now }
+        if at is .Some(over) {
+            if over.part is .Tray(i) { Host.tray_click(s.shown[i].id, 3) }
+        }
+    } else if ev.kind == EV_DOWN {
+        s.press = at
+        s.press_x = ev.x.to_i64()
+        s.dragged = false
+    } else if ev.kind == EV_UP {
+        let held = s.press
+        let dragged = s.dragged
+        s.press = .None
+        s.dragged = false
+        if dragged { save(mut s) } else if held == at {
+            if at is .Some(over) { click(mut s, over) }
+        }
+    } else if ev.kind == EV_RIGHT {
+        close_panel(mut s)
+        s.quiet = true
+        on_right(mut s, ev, at)
+    } else if ev.kind == EV_MIDDLE {
+        let .Some(over) = at else { return }
+        match over.part {
+            .App(i) => start(s.buttons[i])
+            .Tray(i) => Host.tray_click(s.shown[i].id, 2)
+            .Volume => {
+                Host.toggle_mute()
+                load_status(mut s)
+            }
+            _ => {}
+        }
+    } else if ev.kind == EV_WHEEL && s.status.volume >= 0 {
+        let .Some(over) = at else { return }
+        if over.part != .Volume { return }
+        Host.set_volume(core.status.wheel_volume(s.status.volume.to_i64(), ev.data).to_i32())
+        load_status(mut s)
+        if slot_of(s, over) is .Some(slot) {
+            let text = tip(s, .Volume)
+            show_tip(mut s, over.surface, slot, text)
+        }
+    }
+}
+
+fn drag(mut s: State, held: Spot, ev: Event) needs { Host } {
+    let .App(from) = held.part else { return }
+    let moved = ev.x.to_i64() - s.press_x
+    if !s.dragged && moved < 6 && moved > -6 { return }
+    s.dragged = true
+    let .Some(over) = spot(s, ev) else { return }
+    let .App(to) = over.part else { return }
+    if to == from { return }
+    s.buttons = core.apps.reorder(s.buttons, from, to)
+    s.press = .Some(Spot { surface: held.surface, part: .App(to) })
+    s.dirty = true
+}
+
+fn click(mut s: State, at: Spot) needs { Host } {
+    let was = s.panel
+    close_panel(mut s)
+    s.quiet = true
+    match at.part {
+        .Start => Host.win_key(0)
+        .App(i) => {
+            match core.apps.click(s.buttons[i], Host.foreground()) {
+                .Launch => start(s.buttons[i])
+                .Activate(h) => Host.act(h, 0)
+                .Minimize(h) => Host.act(h, 1)
+                .Choose => {
+                    if slot_of(s, at) is .Some(slot) { show_windows(mut s, at.surface, slot, i) }
+                }
+            }
+        }
+        .Chevron => {
+            if was != .Tray {
+                if slot_of(s, at) is .Some(slot) { show_tray(mut s, at.surface, slot) }
+            }
+        }
+        .Tray(i) => Host.tray_click(s.shown[i].id, 0)
+        .Network => Host.win_key(0x41)
+        .Volume => Host.win_key(0x41)
+        .Battery => Host.win_key(0x41)
+        .Clock => Host.win_key(0x4E)
+    }
+}
+
+fn inside(s: State, ev: Event) -> Option<u64> {
+    let x = ev.x.to_i64()
+    let y = ev.y.to_i64()
+    for i in 0..s.cells.len() {
+        let c = s.cells[i]
+        if x >= c.x && x < c.x + c.width && y >= c.y && y < c.y + c.height { return .Some(i) }
+    }
+    .None
+}
+
+fn on_panel(mut s: State, ev: Event) needs { Host } {
+    if ev.kind == EV_LEAVE {
+        s.in_panel = false
+        s.since = Host.now()
+        s.cell = .None
+        if s.cells.len() > 0 { draw_panel(s) }
+        return
+    }
+    let at = inside(s, ev)
+    if ev.kind == EV_MOVE {
+        s.in_panel = true
+        if at == s.cell { return }
+        s.cell = at
+        if s.cells.len() > 0 { draw_panel(s) }
+        return
+    }
+    let .Some(i) = at else { return }
+    let target = s.cells[i].target
+    match target {
+        .Window(h) => {
+            if ev.kind == EV_UP {
+                close_panel(mut s)
+                Host.act(h, 0)
+            } else if ev.kind == EV_MIDDLE { Host.act(h, 2) }
+        }
+        .Close(h) => { if ev.kind == EV_UP { Host.act(h, 2) } }
+        .Icon(id) => {
+            if ev.kind == EV_UP { Host.tray_click(id, 0) } else if ev.kind == EV_RIGHT { Host.tray_click(id, 1) } else if ev.kind == EV_MIDDLE { Host.tray_click(id, 2) }
+        }
+    }
+}
+
+fn on_right(mut s: State, ev: Event, at: Option<Spot>) needs { Host, std.sys.Env, std.sys.Fs } {
+    let info = s.bars[ev.surface.to_u64()]
+    let x = info.x + ev.x
+    if at is .Some(over) {
+        if over.part is .Tray(i) {
+            Host.tray_click(s.shown[i].id, 1)
+            return
+        }
+        if over.part is .App(i) {
+            app_menu(mut s, x, info.y, i)
+            return
+        }
+    }
+    bar_menu(mut s, x, info.y)
+}
+
+fn app_menu(mut s: State, x: i32, y: i32, i: u64) needs { Host, std.sys.Env, std.sys.Fs } {
+    let n = s.buttons[i].windows.len()
+    let items = "${s.buttons[i].name}\n${if s.buttons[i].pinned { "Unpin" } else { "Pin" }}"
+    if n > 0 { items.push(if n == 1 { "\n-\nClose window" } else { "\n-\nClose all windows" }) }
+    let pick = Host.menu(x, y, std.bytes.of_str(items))
+    if pick == 0 { start(s.buttons[i]) }
+    if pick == 1 {
+        s.buttons[i].pinned = !s.buttons[i].pinned
+        s.buttons = core.apps.tidy(s.buttons)
+        s.dirty = true
+        save(mut s)
+    }
+    if pick == 3 {
+        for h in s.buttons[i].windows { Host.act(h, 2) }
+    }
+}
+
+const HEIGHTS: [i64; 6] = [24, 28, 36, 42, 48, 56]
+
+fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs } {
+    let names: Vec<str> = ["Micro", "Tiny", "Very small", "Small", "Normal", "Large"]
+    let items = ">Bar height"
+    for i in 0..6 {
+        let mark = if HEIGHTS[i] == s.config.height { "*" } else { "" }
+        items.push("\n\t${mark}${names[i]} (${HEIGHTS[i]} px)")
+    }
+    // One entry per program, those on the bar first.
+    let programs: Vec<str> = []
+    for t in s.shown { if !programs.contains(t.exe) { programs.push(t.exe.clone()) } }
+    let on_bar = programs.len()
+    for t in s.hidden { if !programs.contains(t.exe) { programs.push(t.exe.clone()) } }
+    items.push("\n>Tray icons on the bar")
+    if programs.len() == 0 { items.push("\n\t~${if s.live { "No icons yet" } else { "Not in the preview" }}") }
+    for i in 0..programs.len() { items.push("\n\t${if i < on_bar { "*" } else { "" }}${programs[i]}") }
+    let after: i64 = 8 + (if programs.len() == 0 { 1 } else { programs.len().to_i64() })
+    items.push("\n-\nTask Manager")
+    let starts = s.live && Host.autostart(-1)
+    if s.live { items.push("\n${if starts { "*" } else { "" }}Start when I sign in") }
+    items.push(if s.live { "\n-\nQuit and show the Windows taskbar" } else { "\n-\nClose the preview" })
+    let pick = Host.menu(x, y, std.bytes.of_str(items)).to_i64()
+    if pick >= 1 && pick <= 6 {
+        s.config.height = HEIGHTS[(pick - 1).to_u64()]
+        save(mut s)
+        load_bars(mut s)
+    } else if pick >= 8 && pick < after && programs.len() > 0 {
+        let exe = programs[(pick - 8).to_u64()].clone()
+        let kept: Vec<str> = []
+        for t in s.config.tray { if t != exe { kept.push(t.clone()) } }
+        if (pick - 8).to_u64() >= on_bar { kept.push(exe) }
+        s.config.tray = kept
+        save(mut s)
+        load_tray(mut s)
+    } else if pick == after + 1 {
+        Host.launch([], std.bytes.of_str("taskmgr.exe"))
+    } else if s.live && pick == after + 2 {
+        let _ = Host.autostart(if starts { 0 } else { 1 })
+    } else if pick >= after + 3 {
+        let _ = Host.close_running()
+    }
+}
+
+fn start(b: core.apps.Button) needs { Host } { Host.launch(std.bytes.of_str(b.key), std.bytes.of_str(b.exe)) }

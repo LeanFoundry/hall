@@ -1,0 +1,88 @@
+/// What the C side offers. Surfaces 0 to 7 are bars, one per monitor; `PANEL` is the one popup.
+namespace bar
+
+pub const PANEL: i32 = 8
+
+@repr(C) @derive(Copy)
+pub struct Event { pub kind: i32, pub surface: i32, pub x: i32, pub y: i32, pub data: i64 }
+
+pub const EV_QUIT: i32 = 1
+pub const EV_WINDOWS: i32 = 2
+pub const EV_TRAY: i32 = 3
+pub const EV_SCREEN: i32 = 4
+pub const EV_MOVE: i32 = 5
+pub const EV_LEAVE: i32 = 6
+pub const EV_DOWN: i32 = 7
+pub const EV_UP: i32 = 8
+pub const EV_RIGHT: i32 = 9
+pub const EV_MIDDLE: i32 = 10
+pub const EV_WHEEL: i32 = 11
+pub const EV_FLASH: i32 = 12
+
+@repr(C) @derive(Copy)
+pub struct BarInfo { pub x: i32, pub y: i32, pub width: i32, pub height: i32, pub scale: i32 }
+
+@repr(C) @derive(Copy)
+pub struct WindowInfo { pub handle: i64, pub facts: u32 }
+
+@repr(C) @derive(Copy)
+pub struct IconInfo { pub id: i64, pub icon: i64 }
+
+@repr(C) @derive(Copy, Eq)
+pub struct Theme { pub light: i32, pub accent: u32 }
+
+@repr(C) @derive(Copy, Eq)
+pub struct Status { pub volume: i32, pub muted: i32, pub network: i32, pub battery: i32, pub charging: i32 }
+
+pub extern service Host {
+    fn start(live: bool, state: i32) = "wb_start"
+    fn stop() = "wb_stop"
+    fn next(mut ev: Event, timeout: i32) -> bool = "wb_next"
+    fn now() -> i64 = "wb_now"
+    fn bars(height: i32) -> i32 = "wb_bars"
+    fn bar(i: i32, mut out: BarInfo) = "wb_bar"
+
+    fn fill(s: i32, x: i32, y: i32, w: i32, h: i32, radius: i32, color: u32) = "wb_fill"
+    fn text(s: i32, x: i32, y: i32, w: i32, h: i32, size: i32, face: i32, align: i32, color: u32, text: [u8]) = "wb_text"
+    fn symbol(s: i32, x: i32, y: i32, w: i32, h: i32, size: i32, color: u32, code: i32) = "wb_symbol"
+    fn measure(size: i32, face: i32, text: [u8]) -> i32 = "wb_measure"
+    fn icon(s: i32, x: i32, y: i32, size: i32, icon: i64) = "wb_icon"
+    fn present(s: i32) = "wb_present"
+    fn theme(mut out: Theme) = "wb_theme"
+
+    fn panel_size(w: i32, h: i32) = "wb_panel_size"
+    fn panel_show(x: i32, y: i32) = "wb_panel_show"
+    fn panel_hide() = "wb_panel_hide"
+    fn panel_window(slot: i32, window: i64, x: i32, y: i32, w: i32, h: i32) = "wb_panel_window"
+    fn pressed_elsewhere() -> bool = "wb_pressed_elsewhere"
+    fn menu(x: i32, y: i32, items: [u8]) -> i32 = "wb_menu"
+    fn say(text: [u8]) = "wb_say"
+
+    fn windows() -> i32 = "wb_windows"
+    fn window(i: i32, mut out: WindowInfo) = "wb_window"
+    fn window_text(window: i64, field: i32, mut out: [u8]) -> u64 = "wb_window_text"
+    fn window_icon(window: i64, size: i32) -> i64 = "wb_window_icon"
+    fn app_icon(key: [u8], exe: [u8], size: i32) -> i64 = "wb_app_icon"
+    fn foreground() -> i64 = "wb_foreground"
+    fn act(window: i64, what: i32) = "wb_act"
+    fn launch(key: [u8], exe: [u8]) = "wb_launch"
+
+    fn tray() -> i32 = "wb_tray"
+    fn tray_icon(i: i32, mut out: IconInfo) = "wb_tray_icon"
+    fn tray_text(id: i64, field: i32, mut out: [u8]) -> u64 = "wb_tray_text"
+    fn tray_place(id: i64, x: i32, y: i32, w: i32, h: i32) = "wb_tray_place"
+    fn tray_click(id: i64, button: i32) = "wb_tray_click"
+
+    fn clock(full: bool, mut out: [u8]) -> u64 = "wb_clock"
+    fn status(mut out: Status) = "wb_status"
+    fn set_volume(percent: i32) = "wb_set_volume"
+    fn toggle_mute() = "wb_toggle_mute"
+    fn win_key(key: i32) = "wb_win_key"
+    fn autostart(want: i32) -> bool = "wb_autostart"
+
+    fn other_taskbar(mut out: [u8]) -> u64 = "wb_other_taskbar"
+    fn taskbar_state() -> i32 = "wb_taskbar_state"
+    fn run_bar(state: i32, mut seconds: i32) -> i64 = "wb_run_bar"
+    fn restore(state: i32) = "wb_restore"
+    fn close_running() -> bool = "wb_close_running"
+}

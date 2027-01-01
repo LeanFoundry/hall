@@ -1,0 +1,188 @@
+/// What the bar knows, and how it finds out.
+namespace bar
+
+pub struct TrayIcon { pub id: i64, pub icon: i64, pub exe: str }
+
+@derive(Copy, Eq)
+pub struct Spot { pub surface: i32, pub part: core.layout.Part }
+
+@derive(Copy, Eq)
+pub enum Panel { Closed, Tip, Windows(u64), Tray }
+
+@derive(Copy)
+pub enum Target { Window(i64), Close(i64), Icon(i64) }
+
+/// A part of the panel that reacts to the pointer.
+@derive(Copy)
+pub struct Cell { pub x: i64, pub y: i64, pub width: i64, pub height: i64, pub target: Target }
+
+pub struct State {
+    pub live: bool
+    pub config: core.config.Config
+    pub bars: Vec<BarInfo>
+    pub buttons: Vec<core.apps.Button>
+    pub shown: Vec<TrayIcon>
+    pub hidden: Vec<TrayIcon>
+    pub flashing: Vec<i64>
+    pub foreground: i64
+    pub status: Status
+    pub theme: Theme
+    pub clock: str
+    pub checked: i64
+
+    /// The part under the pointer, since when, and since when there is none.
+    pub hover: Option<Spot>
+    pub since: i64
+    /// Set by a click: no tooltip or preview until the pointer reaches another part.
+    pub quiet: bool
+    pub press: Option<Spot>
+    pub press_x: i64
+    pub dragged: bool
+
+    pub panel: Panel
+    pub panel_bar: i32
+    pub in_panel: bool
+    pub cells: Vec<Cell>
+    pub cell: Option<u64>
+    pub dirty: bool
+}
+
+pub fn has(facts: u32, bit: u32) -> bool { facts & bit != 0 }
+
+pub fn window_text(window: i64, field: i32) -> str needs { Host } {
+    let buf: [u8; 2048] = [0; 2048]
+    let n = Host.window_text(window, field, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+pub fn tray_text(id: i64, field: i32) -> str needs { Host } {
+    let buf: [u8; 512] = [0; 512]
+    let n = Host.tray_text(id, field, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+pub fn clock_text(full: bool) -> str needs { Host } {
+    let buf: [u8; 512] = [0; 512]
+    let n = Host.clock(full, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+pub fn load_bars(mut s: State) needs { Host } {
+    let n = Host.bars(s.config.height.to_i32())
+    s.bars = []
+    for i in 0..n {
+        let info = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 100 }
+        Host.bar(i, mut info)
+        s.bars.push(info)
+    }
+    s.dirty = true
+}
+
+pub fn load_windows(mut s: State) needs { Host } {
+    let found: Vec<core.apps.Window> = []
+    for i in 0..Host.windows() {
+        let w = WindowInfo { handle: 0, facts: 0 }
+        Host.window(i, mut w)
+        let f = core.apps.Facts {
+            visible: has(w.facts, 1), cloaked: has(w.facts, 2), owned: has(w.facts, 4), tool: has(w.facts, 8)
+            app: has(w.facts, 16), no_activate: has(w.facts, 32), titled: has(w.facts, 64)
+        }
+        if !core.apps.on_taskbar(f) { continue }
+        found.push(core.apps.Window {
+            handle: w.handle
+            key: window_text(w.handle, 1)
+            exe: window_text(w.handle, 2)
+            name: window_text(w.handle, 3)
+        })
+    }
+    s.buttons = core.apps.sync(s.buttons, found)
+    s.foreground = Host.foreground()
+    let still: Vec<i64> = []
+    for h in s.flashing {
+        if h != s.foreground { still.push(h) }
+    }
+    s.flashing = still
+    s.dirty = true
+}
+
+pub fn load_tray(mut s: State) needs { Host } {
+    s.shown = []
+    s.hidden = []
+    for i in 0..Host.tray() {
+        let t = IconInfo { id: 0, icon: 0 }
+        Host.tray_icon(i, mut t)
+        if t.icon == 0 { continue }
+        let exe = tray_text(t.id, 1)
+        let on_bar = false
+        for name in s.config.tray {
+            if name == exe { on_bar = true }
+        }
+        let item = TrayIcon { id: t.id, icon: t.icon, exe }
+        if on_bar { s.shown.push(item) } else { s.hidden.push(item) }
+    }
+    s.dirty = true
+}
+
+/// Clock, volume, network, battery and colors: asked once a second, drawn only when something changed.
+pub fn load_status(mut s: State) needs { Host } {
+    let status = s.status
+    let theme = s.theme
+    Host.status(mut status)
+    Host.theme(mut theme)
+    let clock = clock_text(false)
+    if status != s.status || theme != s.theme || clock != s.clock { s.dirty = true }
+    s.status = status
+    s.theme = theme
+    s.clock = clock
+    s.checked = Host.now()
+}
+
+fn folder() -> str needs { std.sys.Env } {
+    let base = std.os.env("APPDATA") catch { _ => "." }
+    "${base}\\WinBlood"
+}
+
+pub fn read_config() -> core.config.Config needs { std.sys.Env, std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${folder()}\\bar.txt") catch { _ => "" }
+    core.config.parse(text)
+}
+
+pub fn save(mut s: State) needs { std.sys.Env, std.sys.Fs, Host } {
+    let pins: Vec<core.config.Pin> = []
+    for b in s.buttons {
+        if b.pinned { pins.push(core.config.Pin { key: b.key.clone(), exe: b.exe.clone(), name: b.name.clone() }) }
+    }
+    s.config.pins = pins
+    let dir = folder()
+    let ok = true
+    std.sys.Fs.make_dir_all(dir) catch { _ => { ok = false } }
+    std.sys.write_text("${dir}\\bar.txt", core.config.show(s.config)) catch { _ => { ok = false } }
+    if !ok { Host.say(std.bytes.of_str("The settings could not be saved in ${dir}.")) }
+}
+
+pub fn metrics(s: State, surface: i32) -> core.metrics.Metrics {
+    core.metrics.of(s.config.height, s.bars[surface.to_u64()].scale.to_i64())
+}
+
+pub fn clock_lines(s: State, one_line: bool) -> Vec<str> {
+    let parts: Vec<str> = []
+    for p in s.clock.split("\n") { parts.push(p.clone()) }
+    if parts.len() < 2 || !one_line { return parts }
+    ["${parts[0]}   ${parts[1]}"]
+}
+
+pub fn slots(s: State, surface: i32) -> Vec<core.layout.Slot> needs { Host } {
+    let m = metrics(s, surface)
+    let widest: i64 = 0
+    for line in clock_lines(s, m.one_line) {
+        let w = Host.measure(m.font.to_i32(), 0, std.bytes.of_str(line)).to_i64()
+        if w > widest { widest = w }
+    }
+    core.layout.place(s.bars[surface.to_u64()].width.to_i64(), m, core.layout.Content {
+        apps: s.buttons.len()
+        tray: s.shown.len()
+        chevron: s.hidden.len() > 0
+        battery: s.status.battery >= 0
+        clock_width: widest + m.font + m.font / 2
+    })
+}

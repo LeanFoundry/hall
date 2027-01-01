@@ -1,0 +1,266 @@
+/// Painting the bars and the panel.
+namespace bar
+
+@derive(Copy)
+struct Colors { back: u32, text: u32, dim: u32, hover: u32, active: u32, alert: u32, accent: u32 }
+
+fn colors(t: Theme) -> Colors {
+    if t.light != 0 {
+        Colors { back: 0xFFEEEEEE, text: 0xFF1A1A1A, dim: 0xFF8A8A8A, hover: 0x14000000, active: 0x1F000000, alert: 0x66F7630C, accent: t.accent }
+    } else {
+        Colors { back: 0xFF1C1C1C, text: 0xFFF2F2F2, dim: 0xFF9A9A9A, hover: 0x1CFFFFFF, active: 0x2BFFFFFF, alert: 0x80F7630C, accent: t.accent }
+    }
+}
+
+fn fill(s: i32, x: i64, y: i64, w: i64, h: i64, radius: i64, color: u32) needs { Host } {
+    Host.fill(s, x.to_i32(), y.to_i32(), w.to_i32(), h.to_i32(), radius.to_i32(), color)
+}
+
+fn symbol(s: i32, x: i64, y: i64, w: i64, h: i64, size: i64, color: u32, code: i64) needs { Host } {
+    Host.symbol(s, x.to_i32(), y.to_i32(), w.to_i32(), h.to_i32(), size.to_i32(), color, code.to_i32())
+}
+
+/// `align`: 0 left, 1 center.
+fn label(s: i32, x: i64, y: i64, w: i64, h: i64, size: i64, align: i32, color: u32, text: str) needs { Host } {
+    Host.text(s, x.to_i32(), y.to_i32(), w.to_i32(), h.to_i32(), size.to_i32(), 0, align, color, std.bytes.of_str(text))
+}
+
+pub fn draw_bars(mut s: State) needs { Host } {
+    s.dirty = false
+    for i in 0..s.bars.len() { draw_bar(s, i.to_i32()) }
+}
+
+fn draw_bar(s: State, surface: i32) needs { Host } {
+    let m = metrics(s, surface)
+    let c = colors(s.theme)
+    let info = s.bars[surface.to_u64()]
+    fill(surface, 0, 0, info.width.to_i64(), m.height, 0, c.back)
+    for slot in slots(s, surface) {
+        let hot = s.hover == .Some(Spot { surface, part: slot.part })
+        let middle = (m.height - m.tray) / 2
+        if hot && !(slot.part is .App(_)) { fill(surface, slot.x, m.pad, slot.width, m.button, m.pad * 2, c.hover) }
+        match slot.part {
+            .Start => draw_logo(surface, slot, m, c)
+            .App(i) => draw_app(s, surface, slot, i, m, c, hot)
+            .Chevron => {
+                symbol(surface, slot.x, 0, slot.width, m.height, m.font - 2, c.text, 0xE70E)
+                // A program that asks where its hidden icon is gets the place of this button.
+                for t in s.hidden { place_icon(s, surface, slot, t.id) }
+            }
+            .Tray(i) => {
+                let t = s.shown[i]
+                let x = slot.x + (slot.width - m.tray) / 2
+                Host.icon(surface, x.to_i32(), middle.to_i32(), m.tray.to_i32(), t.icon)
+                place_icon(s, surface, slot, t.id)
+            }
+            .Network => symbol(surface, slot.x, 0, slot.width, m.height, m.font + 1, c.text, core.status.network_glyph(s.status.network.to_i64()))
+            .Volume => symbol(surface, slot.x, 0, slot.width, m.height, m.font + 1, c.text, core.status.volume_glyph(s.status.volume.to_i64(), s.status.muted != 0))
+            .Battery => symbol(surface, slot.x, 0, slot.width, m.height, m.font + 1, c.text, core.status.battery_glyph(s.status.battery.to_i64(), s.status.charging != 0))
+            .Clock => {
+                let lines = clock_lines(s, m.one_line)
+                let line = m.font + m.font / 4
+                let y = (m.height - line * lines.len().to_i64()) / 2
+                for i in 0..lines.len() {
+                    label(surface, slot.x, y + line * i.to_i64(), slot.width, line, m.font, 1, c.text, lines[i])
+                }
+            }
+        }
+    }
+    Host.present(surface)
+}
+
+/// The main bar's copy is the one other programs are told about.
+fn place_icon(s: State, surface: i32, slot: core.layout.Slot, id: i64) needs { Host } {
+    if surface != 0 { return }
+    let info = s.bars[0]
+    Host.tray_place(id, info.x + slot.x.to_i32(), info.y, slot.width.to_i32(), info.height)
+}
+
+fn draw_logo(surface: i32, slot: core.layout.Slot, m: core.metrics.Metrics, c: Colors) needs { Host } {
+    let pane = (m.icon - 2) / 2
+    let gap = m.icon / 12
+    let size = pane * 2 + gap
+    let x = slot.x + (slot.width - size) / 2
+    let y = (m.height - size) / 2
+    for row in 0..2 {
+        for col in 0..2 {
+            fill(surface, x + col.to_i64() * (pane + gap), y + row.to_i64() * (pane + gap), pane, pane, 1, c.accent)
+        }
+    }
+}
+
+fn draw_app(s: State, surface: i32, slot: core.layout.Slot, i: u64, m: core.metrics.Metrics, c: Colors, hot: bool) needs { Host } {
+    let b = s.buttons[i]
+    let active = b.windows.contains(s.foreground)
+    let alert = false
+    for h in s.flashing {
+        if b.windows.contains(h) { alert = true }
+    }
+    let back: u32 = if alert { c.alert } else if active { c.active } else if hot { c.hover } else { 0 }
+    if back != 0 { fill(surface, slot.x + 1, m.pad, slot.width - 2, m.button, m.pad * 2, back) }
+    let icon = if b.windows.len() > 0 { Host.window_icon(b.windows[0], m.icon.to_i32()) } else { Host.app_icon(std.bytes.of_str(b.key), std.bytes.of_str(b.exe), m.icon.to_i32()) }
+    // A low bar has no spare row for the mark under the icon, so the icon moves up a little.
+    let lift: i64 = if m.one_line { m.icon / 16 } else { 0 }
+    let x = slot.x + (slot.width - m.icon) / 2
+    Host.icon(surface, x.to_i32(), ((m.height - m.icon) / 2 - lift).to_i32(), m.icon.to_i32(), icon)
+    if b.windows.len() == 0 { return }
+    let unit = m.icon / 8
+    let mark = if active { unit * 7 } else if b.windows.len() > 1 { unit * 5 } else { unit * 2 }
+    fill(surface, slot.x + (slot.width - mark) / 2, m.height - unit - m.pad / 2, mark, unit, unit / 2, if active { c.accent } else { c.dim })
+}
+
+// ---------------------------------------------------------------- panel
+
+/// Shows the finished panel above the part it belongs to, inside that monitor.
+fn place_panel(s: State, surface: i32, slot: core.layout.Slot, width: i64) needs { Host } {
+    let info = s.bars[surface.to_u64()]
+    let wanted = slot.x + slot.width / 2 - width / 2
+    let last = info.width.to_i64() - width - 4
+    let x = if wanted > last { last } else { wanted }
+    let left: i64 = if x < 4 { 4 } else { x }
+    let m = metrics(s, surface)
+    let height = panel_height(s, m)
+    Host.panel_show(info.x + left.to_i32(), info.y - height.to_i32() - 6)
+}
+
+const ROW: i64 = 30
+const CARD: i64 = 208
+const PICTURE: i64 = 120
+
+fn scale_of(s: State, surface: i32) -> i64 { s.bars[surface.to_u64()].scale.to_i64() }
+
+/// Window previews side by side; a plain list when they would not fit.
+fn as_cards(s: State, count: u64) -> bool {
+    let n = count.to_i64()
+    n <= 8 && n * core.metrics.px(CARD, scale_of(s, s.panel_bar)) < s.bars[s.panel_bar.to_u64()].width.to_i64() - 40
+}
+
+fn panel_height(s: State, m: core.metrics.Metrics) -> i64 {
+    let scale = scale_of(s, s.panel_bar)
+    match s.panel {
+        .Closed => 0
+        .Tip => m.font * 2 + m.font / 3
+        .Windows(i) => {
+            let n = s.buttons[i].windows.len()
+            if as_cards(s, n) { core.metrics.px(ROW + PICTURE + 8, scale) } else { core.metrics.px(ROW, scale) * n.to_i64() }
+        }
+        .Tray => {
+            let rows = (s.hidden.len().to_i64() + 4) / 5
+            core.metrics.px(36, scale) * rows + core.metrics.px(12, scale)
+        }
+    }
+}
+
+pub fn show_tip(mut s: State, surface: i32, slot: core.layout.Slot, text: str) needs { Host } {
+    let m = metrics(s, surface)
+    let c = colors(s.theme)
+    s.panel = .Tip
+    s.panel_bar = surface
+    s.cells = []
+    let natural = Host.measure(m.font.to_i32(), 0, std.bytes.of_str(text)).to_i64() + m.font * 2
+    let most = core.metrics.px(420, scale_of(s, surface))
+    let width = if natural > most { most } else { natural }
+    let height = panel_height(s, m)
+    Host.panel_size(width.to_i32(), height.to_i32())
+    fill(PANEL, 0, 0, width, height, 0, c.back)
+    fill(PANEL, 0, 0, width, height, 0, c.hover)
+    label(PANEL, m.font, 0, width - m.font * 2 + 2, height, m.font, 0, c.text, text)
+    place_panel(s, surface, slot, width)
+}
+
+pub fn show_windows(mut s: State, surface: i32, slot: core.layout.Slot, button: u64) needs { Host } {
+    s.panel = .Windows(button)
+    s.panel_bar = surface
+    s.cells = []
+    s.cell = .None
+    let scale = scale_of(s, surface)
+    let n = s.buttons[button].windows.len()
+    let cards = as_cards(s, n)
+    let row = core.metrics.px(ROW, scale)
+    let height = panel_height(s, metrics(s, surface))
+    let card = core.metrics.px(if cards { CARD } else { 320 }, scale)
+    let width = if cards { card * n.to_i64() } else { card }
+    for i in 0..n {
+        let h = s.buttons[button].windows[i]
+        let at = i.to_i64()
+        let cell = if cards {
+            Cell { x: at * card, y: 0, width: card, height, target: .Window(h) }
+        } else {
+            Cell { x: 0, y: at * row, width: card, height: row, target: .Window(h) }
+        }
+        s.cells.push(Cell { x: cell.x + card - row, y: cell.y, width: row, height: row, target: .Close(h) })
+        s.cells.push(cell)
+    }
+    Host.panel_size(width.to_i32(), height.to_i32())
+    if cards {
+        let edge = core.metrics.px(8, scale)
+        for i in 0..n {
+            let x = i.to_i64() * card + edge
+            Host.panel_window(i.to_i32(), s.buttons[button].windows[i], x.to_i32(), row.to_i32(), (card - 2 * edge).to_i32(), core.metrics.px(PICTURE, scale).to_i32())
+        }
+    }
+    draw_panel(s)
+    place_panel(s, surface, slot, width)
+}
+
+pub fn show_tray(mut s: State, surface: i32, slot: core.layout.Slot) needs { Host } {
+    s.panel = .Tray
+    s.panel_bar = surface
+    s.cells = []
+    s.cell = .None
+    let scale = scale_of(s, surface)
+    let side = core.metrics.px(36, scale)
+    let edge = core.metrics.px(6, scale)
+    let count = s.hidden.len().to_i64()
+    let columns: i64 = if count < 5 { count } else { 5 }
+    for i in 0..s.hidden.len() {
+        let at = i.to_i64()
+        s.cells.push(Cell { x: edge + at % 5 * side, y: edge + at / 5 * side, width: side, height: side, target: .Icon(s.hidden[i].id) })
+    }
+    let width = columns * side + 2 * edge
+    Host.panel_size(width.to_i32(), panel_height(s, metrics(s, surface)).to_i32())
+    draw_panel(s)
+    place_panel(s, surface, slot, width)
+}
+
+/// Everything in an open window list or tray panel, with the part under the pointer highlighted.
+pub fn draw_panel(s: State) needs { Host } {
+    let c = colors(s.theme)
+    let scale = scale_of(s, s.panel_bar)
+    let edge = core.metrics.px(8, scale)
+    let font = core.metrics.px(12, scale)
+    let icon = core.metrics.px(16, scale)
+    let row = core.metrics.px(ROW, scale)
+    for cell in s.cells { fill(PANEL, cell.x, cell.y, cell.width, cell.height, 0, c.back) }
+    if s.panel is .Tray {
+        let side = core.metrics.px(36, scale)
+        fill(PANEL, 0, 0, side * 5 + edge * 2, panel_height(s, metrics(s, s.panel_bar)), 0, c.back)
+    }
+    for i in 0..s.cells.len() {
+        let cell = s.cells[i]
+        let hot = s.cell == .Some(i)
+        match cell.target {
+            .Window(h) => {
+                let over_close = i > 0 && s.cell == .Some(i - 1)
+                if hot || over_close { fill(PANEL, cell.x + 2, cell.y + 2, cell.width - 4, cell.height - 4, edge / 2, c.hover) }
+                let y = cell.y + (row - icon) / 2
+                Host.icon(PANEL, (cell.x + edge).to_i32(), y.to_i32(), icon.to_i32(), Host.window_icon(h, icon.to_i32()))
+                label(PANEL, cell.x + edge * 2 + icon, cell.y, cell.width - edge * 2 - icon - row, row, font, 0, c.text, window_text(h, 0))
+                if over_close { fill(PANEL, cell.x + cell.width - row + 3, cell.y + 3, row - 6, row - 6, edge / 2, 0xFFC42B1C) }
+                if hot || over_close {
+                    symbol(PANEL, cell.x + cell.width - row, cell.y, row, row, font - 2, if over_close { 0xFFFFFFFF } else { c.text }, 0xE8BB)
+                }
+            }
+            .Close(_) => {}
+            .Icon(id) => {
+                if hot { fill(PANEL, cell.x, cell.y, cell.width, cell.height, edge / 2, c.hover) }
+                for t in s.hidden {
+                    if t.id == id {
+                        Host.icon(PANEL, (cell.x + (cell.width - icon) / 2).to_i32(), (cell.y + (cell.height - icon) / 2).to_i32(), icon.to_i32(), t.icon)
+                    }
+                }
+            }
+        }
+    }
+    Host.present(PANEL)
+}

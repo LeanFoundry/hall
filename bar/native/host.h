@@ -1,0 +1,65 @@
+// Shared between the host's C files. The functions named wb_* in the .c files are the ones Blood calls (bar/host.blood).
+#pragma once
+#ifndef UNICODE
+#define UNICODE
+#endif
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#define NTDDI_VERSION 0x0A000006
+#define COBJMACROS
+#include <winsock2.h>
+#include <windows.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <wchar.h>
+
+enum { MAX_BARS = 8, PANEL = MAX_BARS, SURFACES };
+
+typedef struct {
+    HWND hwnd;
+    HDC dc;
+    HBITMAP bitmap;
+    uint32_t *bits;
+    int width, height;
+} Surface;
+
+typedef struct {
+    HMONITOR monitor;
+    RECT area;    // the whole monitor
+    RECT rect;    // the bar on it
+    int scale;    // percent
+    HWND cover;   // the full-screen window that hides this bar
+} Bar;
+
+enum {
+    EV_TICK, EV_QUIT, EV_WINDOWS, EV_TRAY, EV_SCREEN, EV_MOVE, EV_LEAVE, EV_DOWN, EV_UP, EV_RIGHT, EV_MIDDLE, EV_WHEEL, EV_FLASH
+};
+
+extern Surface surfaces[SURFACES];
+extern Bar bars[MAX_BARS];
+extern int bar_count;
+extern bool live;
+extern bool windows_dirty, tray_dirty;
+
+void emit(int kind, int surface, int x, int y, int64_t data);
+size_t narrow(const wchar_t *from, uint8_t *to, size_t cap);
+void widen(const uint8_t *from, size_t len, wchar_t *to, int cap);
+void process_path(DWORD pid, wchar_t *out, DWORD cap);
+
+// shell.c
+HWND explorer_taskbar(void);
+void hide_explorer_taskbar(void);
+void reserve_strips(void);
+void restore_taskbar(int state);
+
+// tray.c
+void tray_start(void);
+void tray_keep(void);
+void tray_stop(void);
+
+// windows.c
+void windows_start(HWND listener);
+bool windows_message(UINT message, WPARAM wp, LPARAM lp);
+HICON app_icon(const wchar_t *key, const wchar_t *exe, int size);
