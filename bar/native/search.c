@@ -104,7 +104,7 @@ int32_t wb_files(const uint8_t *words, size_t len, uint32_t *out, size_t cap) {
 }
 
 size_t wb_file(uint32_t id, uint8_t *out, size_t cap) {
-    static wchar_t path[32768];
+    ROOM(path, 32768);
     uint8_t flags;
     return index_path(id, path, 32768, &flags) ? narrow(path, out, cap) : 0;
 }
@@ -115,7 +115,7 @@ int32_t wb_file_count(bool *busy) {
 }
 
 bool wb_exists(const uint8_t *path, size_t len) {
-    static wchar_t p[32768];
+    ROOM(p, 32768);
     widen(path, len, p, 32768);
     return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES;
 }
@@ -124,7 +124,7 @@ bool wb_exists(const uint8_t *path, size_t len) {
 int64_t wb_file_image(const uint8_t *path, size_t len) {
     typedef struct Kind { struct Kind *next; HICON icon; wchar_t key[]; } Kind;
     static Kind *kinds;
-    static wchar_t p[32768];
+    ROOM(p, 32768);
     widen(path, len, p, 32768);
     DWORD facts = GetFileAttributesW(p);
     if (facts == INVALID_FILE_ATTRIBUTES) return 0;
@@ -249,7 +249,8 @@ size_t wb_search_text(uint8_t *out, size_t cap) {
 
 // `how`: 0 open, 1 open as administrator (Windows asks), 2 show in its folder.
 void wb_open(const uint8_t *target, size_t len, int32_t how) {
-    static wchar_t t[32768], folder[32768];
+    ROOM(t, 32768);
+    ROOM(folder, 32768);
     widen(target, len, t, 32768);
     if (how == 2) {
         PIDLIST_ABSOLUTE item = ILCreateFromPathW(t);

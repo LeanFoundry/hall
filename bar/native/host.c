@@ -514,7 +514,7 @@ bool wb_pressed_elsewhere(void) {
 // One item per line. A line is its marks, then its text: '>' opens a submenu, a tab puts the item inside it,
 // '*' is checked, '~' is disabled, and "-" alone is a separator. Returns the line number, or -1.
 int32_t wb_menu(int32_t x, int32_t y, const uint8_t *text, size_t len) {
-    static wchar_t t[16384];
+    ROOM(t, 16384);
     widen(text, len, t, 16384);
     HMENU root = CreatePopupMenu(), sub = nullptr;
     int id = 1;

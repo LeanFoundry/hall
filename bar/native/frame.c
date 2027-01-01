@@ -49,7 +49,7 @@ void wb_frame_field(int32_t which, int32_t x, int32_t y, int32_t w, int32_t h, i
 
 // Puts the keyboard in a field, with all of its text marked.
 void wb_frame_edit(int32_t which, const uint8_t *text, size_t len) {
-    static wchar_t t[32768];
+    ROOM(t, 32768);
     widen(text, len, t, 32768);
     if (!which) SetWindowTextW(fields[0], t);
     SetFocus(fields[which]);

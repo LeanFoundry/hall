@@ -14,7 +14,7 @@ typedef struct { const char *at; int length; } Name;
 
 static Entry *entries;       // reserved for MAX_ENTRIES, backed by memory as it grows
 static char *names;          // each with its length in front: one byte, or 255 and two more
-static uint32_t recent[1 << RECENT]; // where names were kept lately, by their hash: index.js and the like are kept once
+static uint32_t *recent; // where names were kept lately, by their hash: index.js and the like are kept once
 static uint32_t *folders;    // still to be listed
 static uint32_t count, gone, waiting, working;
 static size_t names_end, entries_backed, names_backed, folders_backed;
@@ -257,7 +257,7 @@ static void start_over(void) {
     count = gone = waiting = 0;
     names_end = 1; // a root has the empty name at 0
     slots = 0;
-    memset(recent, 0, sizeof recent);
+    memset(recent, 0, sizeof *recent << RECENT);
     memset(table, 0, table_size * sizeof *table);
     add_roots();
     ReleaseSRWLockExclusive(&lock);
@@ -373,7 +373,8 @@ void index_start(const wchar_t *const *list) {
     entries = VirtualAlloc(nullptr, MAX_ENTRIES * sizeof *entries, MEM_RESERVE, PAGE_READWRITE);
     folders = VirtualAlloc(nullptr, MAX_ENTRIES * sizeof *folders, MEM_RESERVE, PAGE_READWRITE);
     names = VirtualAlloc(nullptr, MAX_NAMES, MEM_RESERVE, PAGE_READWRITE);
-    if (!entries || !folders || !names) ExitProcess(3);
+    recent = calloc((size_t)1 << RECENT, sizeof *recent);
+    if (!entries || !folders || !names || !recent) ExitProcess(3);
     for (; list[roots] && roots < MAX_ROOTS; roots++) lstrcpynW(root_path[roots], list[roots], MAX_PATH);
     back(names, &names_backed, 1);
     names_end = 1; // a root has the empty name at 0

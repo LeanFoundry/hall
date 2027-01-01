@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <wchar.h>
 
 enum { MAX_BARS = 8, PANEL = MAX_BARS, SURFACES };
@@ -45,6 +46,16 @@ extern Bar bars[MAX_BARS];
 extern int bar_count;
 extern bool live;
 extern bool windows_dirty, tray_dirty;
+
+extern void (*at_rest)(void); // called when the window has not been drawn for a while
+
+// A large buffer is made when it is first needed: each part of WinBlood is a process of its own and uses few of them.
+static inline wchar_t *text_room(size_t chars) {
+    wchar_t *t = calloc(chars, sizeof *t);
+    if (!t) ExitProcess(3);
+    return t;
+}
+#define ROOM(name, chars) static wchar_t *name; if (!name) name = text_room(chars)
 
 void emit(int kind, int surface, int x, int y, int64_t data);
 size_t narrow(const wchar_t *from, uint8_t *to, size_t cap);

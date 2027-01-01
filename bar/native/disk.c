@@ -318,7 +318,7 @@ int64_t wb_disk_size(uint32_t id) { return done && id < done->count ? node(done,
 
 // The name of an entry, or its whole path.
 size_t wb_disk_text(uint32_t id, bool whole, uint8_t *out, size_t cap) {
-    static wchar_t path[LONGEST_PATH];
+    ROOM(path, LONGEST_PATH);
     if (!done || id >= done->count) return 0;
     if (whole) return path_of(done, id, path, LONGEST_PATH) ? narrow(path, out, cap) : 0;
     const Node *e = node(done, id);
