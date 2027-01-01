@@ -1,0 +1,73 @@
+namespace core.settings
+
+fn program(exe: str, path: str, running: bool) -> Program { Program { exe: exe.clone(), path: path.clone(), running } }
+
+fn must(boxes: [Box], part: Part) -> Box {
+    if find(boxes, part) is .Some(b) { return b }
+    Box { part, x: -1, y: -1, width: 0, height: 0 }
+}
+
+test "programs read back as written, and broken lines are left out" {
+    let back = parse(show([program("a.exe", "C:\\x\\a.exe", true), program("b.exe", "", false)]))
+    assert back.len() == 2
+    assert back[0].running
+    assert back[0].path == "C:\\x\\a.exe"
+    assert !back[1].running
+    assert parse("1|a.exe\n\n1||C:\\x\nhello").len() == 0
+}
+
+test "a program that ended stays on the list, and its new place counts" {
+    let known: Vec<Program> = [program("a.exe", "C:\\old\\a.exe", true), program("b.exe", "C:\\b.exe", true)]
+    let now: Vec<Program> = [program("a.exe", "C:\\new\\a.exe", true), program("c.exe", "C:\\c.exe", true)]
+    let list = remember(known, now)
+    assert list.len() == 3
+    assert list[0].path == "C:\\new\\a.exe"
+    assert list[0].running
+    assert !list[1].running
+    assert list[2].exe == "c.exe"
+}
+
+test "an unreadable path does not replace a known one" {
+    let list = remember([program("a.exe", "C:\\a.exe", false)], [program("a.exe", "", true)])
+    assert list[0].path == "C:\\a.exe"
+}
+
+test "two columns in a wide window, one in a narrow one" {
+    let wide = layout(900, 600, 100, 5, 6, 0)
+    let tray = must(wide.boxes, .Program(0))
+    let item = must(wide.boxes, .Item(0))
+    assert tray.y == item.y
+    assert tray.x + tray.width < item.x
+    let narrow = layout(500, 600, 100, 5, 6, 0)
+    let below = must(narrow.boxes, .Program(0))
+    let above = must(narrow.boxes, .Folders)
+    assert below.x == above.x
+    assert below.y > above.y + above.height
+}
+
+test "the end of the page can be reached, and the top row covers the rest" {
+    let plan = layout(500, 400, 200, 30, 6, 999999)
+    let last = must(plan.boxes, .Program(29))
+    assert last.y + last.height < 400
+    assert last.y + last.height > 300
+    assert hit(plan.boxes, 100, 20) == .Some(.Top)
+    let thumb = must(plan.boxes, .Thumb)
+    assert thumb.y + thumb.height == 400
+    assert dragged(0, thumb.height, plan.length, plan.screen) == 0
+    assert dragged(thumb.y - 64, thumb.height, plan.length, plan.screen) == plan.length - plan.screen
+}
+
+test "nothing to scroll without need" {
+    let plan = layout(900, 600, 100, 5, 6, 50)
+    assert find(plan.boxes, .Thumb) is .None
+    assert must(plan.boxes, .Group(0)).y == 40
+}
+
+test "a click finds every switch and height, and nothing between the groups" {
+    let plan = layout(900, 600, 100, 5, 6, 0)
+    for part in stops(5, 6, true) {
+        let b = must(plan.boxes, part)
+        assert hit(plan.boxes, b.x + b.width / 2, b.y + b.height / 2) == .Some(part)
+    }
+    assert hit(plan.boxes, 5, 300) is .None
+}

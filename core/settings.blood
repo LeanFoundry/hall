@@ -1,0 +1,168 @@
+/// The settings window's rules: the programs with a tray icon, and where everything lies.
+namespace core.settings
+
+/// A program that has, or once had, an icon in the tray. `exe` is its file name, which the bar's choice goes by.
+pub struct Program { pub exe: str, pub path: str, pub running: bool }
+
+/// `%APPDATA%\WinBlood\tray.txt`, written by the bar: `1|name|path`, with 0 for a program that is not running.
+pub fn parse(text: str) -> Vec<Program> {
+    let out: Vec<Program> = []
+    for raw in text.split("\n") {
+        let parts: Vec<str> = []
+        let line = raw.trim().clone()
+        for p in line.split("|") { parts.push(p.clone()) }
+        if parts.len() == 3 && parts[1].len() > 0 { out.push(Program { exe: parts[1].clone(), path: parts[2].clone(), running: parts[0] == "1" }) }
+    }
+    out
+}
+
+pub fn show(programs: Vec<Program>) -> str {
+    let out = ""
+    for p in programs { out.push("${if p.running { "1" } else { "0" }}|${p.exe}|${p.path}\n") }
+    out
+}
+
+/// What was known, brought up to date with the programs that run `now`.
+pub fn remember(known: Vec<Program>, now: Vec<Program>) -> Vec<Program> {
+    let out: Vec<Program> = []
+    for k in known {
+        let path = k.path.clone()
+        let running = false
+        for n in now {
+            if n.exe == k.exe {
+                running = true
+                if n.path.len() > 0 { path = n.path.clone() }
+            }
+        }
+        out.push(Program { exe: k.exe.clone(), path, running })
+    }
+    for n in now { if !has(out, n.exe) { out.push(Program { exe: n.exe.clone(), path: n.path.clone(), running: true }) } }
+    out
+}
+
+pub fn has(programs: Vec<Program>, exe: str) -> bool {
+    for p in programs { if p.exe == exe { return true } }
+    false
+}
+
+// ---------------------------------------------------------------- layout
+
+@derive(Copy, Eq, Show)
+pub enum Part {
+    Minimize
+    Maximize
+    Close
+    /// The top row, which covers what is scrolled under it.
+    Top
+    Thumb
+    Track
+    /// One of the bar's heights.
+    Height(u64)
+    /// The switch of one of the bar's own items, of starting at sign-in, of opening folders, and of a program.
+    Item(u64)
+    Starts
+    Folders
+    Program(u64)
+    /// The row with the heights, and a group with its title: nothing to click.
+    Heights
+    Group(u64)
+}
+
+@derive(Copy, Eq)
+pub struct Box { pub part: Part, pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+/// `length`: how far the page reaches, `screen`: how much of it is seen.
+pub struct Plan { pub boxes: Vec<Box>, pub length: i64, pub screen: i64 }
+
+pub const TOP: i64 = 32
+pub const TITLE: i64 = 34
+pub const ROW: i64 = 40
+const EDGE: i64 = 20
+
+pub fn two_columns(width: i64, scale: i64) -> bool { width >= core.metrics.px(760, scale) }
+
+/// Every part of a window of this size in pixels, `scroll` pixels down. Small parts come before the ones they lie on.
+/// The groups are 0 tray icons, 1 bar items, 2 bar.
+pub fn layout(width: i64, height: i64, scale: i64, programs: u64, heights: u64, scroll: i64) -> Plan {
+    let top = core.metrics.px(TOP, scale)
+    let button = core.metrics.px(42, scale)
+    let boxes: Vec<Box> = []
+    let kinds: Vec<Part> = [.Minimize, .Maximize, .Close]
+    for i in 0..3 { boxes.push(Box { part: kinds[i], x: width - button * (3 - i.to_i64()), y: 0, width: button, height: top }) }
+    boxes.push(Box { part: .Top, x: 0, y: 0, width, height: top })
+
+    let edge = core.metrics.px(EDGE, scale)
+    let title = core.metrics.px(TITLE, scale)
+    let row = core.metrics.px(ROW, scale)
+    // An empty list has one line that says so.
+    let lines = if programs == 0 { 1 } else { programs.to_i64() }
+    let tray = title + row * lines
+    let items = title + row * 4
+    let wide = two_columns(width, scale)
+    let column = if wide { (width - edge * 3) / 2 } else { width - edge * 2 }
+    let right = if wide { edge * 2 + column } else { edge }
+    let start = top + core.metrics.px(8, scale)
+    let left: Vec<i64> = [edge, right, right]
+    let tops: Vec<i64> = [if wide { start } else { start + (items + edge) * 2 }, start, start + items + edge]
+    let sizes: Vec<i64> = [tray, items, items]
+    let last: i64 = 0
+    for g in 0..3 { if tops[g] + sizes[g] > last { last = tops[g] + sizes[g] } }
+    let length = last + edge - top
+    let screen = height - top
+    let down = held(scroll, length, screen)
+
+    if length > screen && screen > 0 {
+        let natural = screen * screen / length
+        let least = core.metrics.px(28, scale)
+        let thumb = if natural < least { least } else { natural }
+        let bar = core.metrics.px(12, scale)
+        boxes.push(Box { part: .Thumb, x: width - bar, y: top + (screen - thumb) * down / (length - screen), width: bar, height: thumb })
+        boxes.push(Box { part: .Track, x: width - bar, y: top, width: bar, height: screen })
+    }
+    for i in 0..programs { boxes.push(Box { part: .Program(i), x: left[0], y: tops[0] - down + title + row * i.to_i64(), width: column, height: row }) }
+    for i in 0..4 { boxes.push(Box { part: .Item(i), x: left[1], y: tops[1] - down + title + row * i.to_i64(), width: column, height: row }) }
+    let y = tops[2] - down + title
+    let pad = core.metrics.px(12, scale)
+    let each = (column - pad * 2) / heights.to_i64()
+    for i in 0..heights { boxes.push(Box { part: .Height(i), x: left[2] + pad + each * i.to_i64(), y: y + row, width: each, height: row }) }
+    boxes.push(Box { part: .Heights, x: left[2], y, width: column, height: row * 2 })
+    boxes.push(Box { part: .Starts, x: left[2], y: y + row * 2, width: column, height: row })
+    boxes.push(Box { part: .Folders, x: left[2], y: y + row * 3, width: column, height: row })
+    for g in 0..3 { boxes.push(Box { part: .Group(g), x: left[g], y: tops[g] - down, width: column, height: sizes[g] }) }
+    Plan { boxes, length, screen }
+}
+
+/// A scroll position that stays on the page.
+pub fn held(scroll: i64, length: i64, screen: i64) -> i64 {
+    let most = length - screen
+    let low = if scroll > most { most } else { scroll }
+    if low < 0 { 0 } else { low }
+}
+
+/// The scroll position for a thumb whose upper edge is dragged to `y` in its track.
+pub fn dragged(y: i64, thumb: i64, length: i64, screen: i64) -> i64 {
+    let free = screen - thumb
+    if free <= 0 { 0 } else { held((y * (length - screen) + free / 2) / free, length, screen) }
+}
+
+pub fn hit(boxes: [Box], x: i64, y: i64) -> Option<Part> {
+    for b in boxes { if x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height { return .Some(b.part) } }
+    .None
+}
+
+pub fn find(boxes: [Box], part: Part) -> Option<Box> {
+    for b in boxes { if b.part == part { return .Some(b) } }
+    .None
+}
+
+/// What the arrow keys go through, in reading order.
+pub fn stops(programs: u64, heights: u64, wide: bool) -> Vec<Part> {
+    let out: Vec<Part> = []
+    if wide { for i in 0..programs { out.push(.Program(i)) } }
+    for i in 0..4 { out.push(.Item(i)) }
+    for i in 0..heights { out.push(.Height(i)) }
+    out.push(.Starts)
+    out.push(.Folders)
+    if !wide { for i in 0..programs { out.push(.Program(i)) } }
+    out
+}
