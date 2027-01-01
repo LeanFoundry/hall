@@ -120,10 +120,10 @@ Processes by app, performance, startup apps, services and details, read once a s
 
 | Group | Switches |
 | --- | --- |
-| **Safe to switch off** | Diagnostic data, Health and optimized experiences, Compatibility Assistant, link tracking, offline maps, transparency, animations. **Switch all off** does all of them at once; when all are off, the button switches them all on. |
+| **Safe to switch off** | Diagnostic data, Health and optimized experiences, Compatibility Assistant, link tracking, offline maps, Delivery Optimization, Data usage, transparency, animations. **Switch all off** does all of them at once; when all are off, the button switches them all on. |
 | **Power** | The plan High performance. |
 | **Disk space** | The page file (swap), hibernation with its Fast Startup, a Recycle Bin of more than 100 MB for each drive, and new restore points. The page file goes or comes at the next restart. |
-| **Caution** | Windows Search index, SysMain, compatibility inventory, printing, game recording. Each row says what stops working. |
+| **Caution** | Windows Search index, SysMain, compatibility inventory, printing, the Edge updater, Windows AI components, connected devices, diagnostics, IP Helper, file sharing, game recording. Each row says what stops working. |
 | **Danger** | Tamper Protection, Defender's real-time protection, the firewall, automatic updates, memory integrity. Hall asks before it switches one off. |
 
 Defender stays on while Windows' Tamper Protection is on, and no program can switch that off. Its row shows the steps and opens the right page of Windows Security:

@@ -41,11 +41,11 @@ test "one click changes only what is safe, and not what is off already" {
     let all = items()
     let states = all_on()
     let list = safe(all, states, false)
-    assert list.len() == 7
+    assert list.len() == 9
     for i in list { assert all[i].level == .Safe }
     states[list[0]] = 4
     states[list[1]] = -1
-    assert safe(all, states, false).len() == 5
+    assert safe(all, states, false).len() == 7
     let back = safe(all, states, true)
     assert back.len() == 1
     assert back[0] == list[0]
@@ -91,15 +91,15 @@ test "what this PC does not have gets no row, and an empty group no title" {
     assert rows.len() == all.len() - 2
     assert rows[1] == 2
     let n = counts(all, rows)
-    assert n[0] == 6
+    assert n[0] == 8
     assert n[1] == 0
     assert n[2] == 4
-    assert n[3] == 5
+    assert n[3] == 11
     assert n[4] == 5
     let plan = layout(900, 700, 100, n, 0)
     assert find(plan.boxes, .Group(1)) is .None
-    assert find(plan.boxes, .Row(19)) is .Some(_)
-    assert find(plan.boxes, .Row(20)) is .None
+    assert find(plan.boxes, .Row(27)) is .Some(_)
+    assert find(plan.boxes, .Row(28)) is .None
 }
 
 test "two columns in a wide window, one in a narrow one" {
