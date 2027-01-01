@@ -10,6 +10,7 @@ void __wrap_wb_win_key(int32_t key) { say("win_key", key, 0); }
 void __wrap_wb_set_volume(int32_t percent) { say("volume", percent, 0); }
 void __wrap_wb_toggle_mute(void) { say("mute", 0, 0); }
 bool __wrap_wb_autostart(int32_t want) { say("autostart", want, 0); return false; }
+bool __wrap_wb_folders(int32_t want) { say("folders", want, 0); return false; }
 int32_t __wrap_wb_menu(int32_t, int32_t, const uint8_t *text, size_t n) {
     fprintf(stderr, "menu\n%.*s\n", (int)n, text);
     fflush(stderr);

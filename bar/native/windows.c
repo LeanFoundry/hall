@@ -137,6 +137,9 @@ static void describe(const wchar_t *exe, wchar_t *out, int cap) {
 // A program that is installed as a package has a '!' in its id and is started by that id.
 static bool packaged(const wchar_t *key) { return wcschr(key, L'!') != nullptr; }
 
+// WinBlood's own windows: "WinBlood.Files" is started with --files. The Start menu knows their names and icons.
+static bool own(const wchar_t *key) { return !wcsncmp(key, L"WinBlood.", 9); }
+
 static void name(Window *w) {
     if (w->named) return;
     w->named = true;
@@ -157,7 +160,7 @@ static void name(Window *w) {
     }
     if (!w->key[0]) { lstrcpynW(w->key, w->exe, MAX_PATH); CharLowerW(w->key); }
     if (!w->key[0]) swprintf(w->key, MAX_PATH, L"pid:%lu", w->pid);
-    if (packaged(w->key)) {
+    if (packaged(w->key) || own(w->key)) {
         IShellItem *item = app_item(w->key);
         wchar_t *text = nullptr;
         if (item && SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_NORMALDISPLAY, &text))) lstrcpynW(w->name, text, 128);
@@ -217,7 +220,7 @@ HICON app_icon(const wchar_t *key, const wchar_t *exe, int size) {
     lstrcpynW(a->key, key, MAX_PATH);
     a->size = size;
     // Without a program file the key is an id from the apps folder.
-    if (packaged(key) || !exe[0]) {
+    if (packaged(key) || own(key) || !exe[0]) {
         wchar_t path[MAX_PATH + 32];
         swprintf(path, MAX_PATH + 32, L"shell:AppsFolder\\%ls", key);
         a->icon = item_icon(path, size);
@@ -295,6 +298,14 @@ void wb_launch(const uint8_t *key, size_t key_len, const uint8_t *exe, size_t ex
             IApplicationActivationManager_ActivateApplication(m, k, nullptr, AO_NONE, &pid);
             IApplicationActivationManager_Release(m);
         }
+        return;
+    }
+    if (own(k)) {
+        wchar_t self[MAX_PATH], mode[40];
+        swprintf(mode, 40, L"--%ls", k + 9);
+        CharLowerW(mode);
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        ShellExecuteW(nullptr, nullptr, self, mode, nullptr, SW_SHOWNORMAL);
         return;
     }
     lstrcpynW(folder, e, MAX_PATH);

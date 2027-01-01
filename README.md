@@ -10,7 +10,7 @@ A slim Windows 11 taskbar, search window and file manager written in [Blood](htt
 | `winblood --files [FOLDER]` | Opens the file manager. |
 | `winblood --quit` | Closes the bar and the search window. |
 
-Right-click an empty part of the bar for its height (24 to 56 px), the tray icons to keep on it, and Quit. Settings are in `%APPDATA%\WinBlood\bar.txt`.
+Right-click an empty part of the bar for its height (24 to 56 px), the tray icons to keep on it, starting at sign-in, and Quit. Settings are in `%APPDATA%\WinBlood\bar.txt`.
 
 ## Search
 
@@ -25,6 +25,8 @@ Alt+Space opens one window for apps, files, folders and sums such as `(2+3)*4`. 
 It lists the names on all fixed drives at start, without administrator rights, and follows changes. Names only, not contents. What you opened before stands higher; `%APPDATA%\WinBlood\search.txt` keeps the last 200.
 
 ## Files
+
+"Open folders with WinBlood" in the bar's menu makes Win+E and every opened folder come here, for the current user; clicking it again gives them back to Explorer.
 
 The list is Windows' own, so its menus, dragging, copying, renaming and undo are the usual ones. Around it: tabs, a path to click or type, a filter and pinned folders (right-click a folder in the left pane). `%APPDATA%\WinBlood\files.txt` keeps the pins and the window's place.
 
@@ -44,6 +46,7 @@ tools/build.sh                # build/winblood.exe, from Git Bash
 wsl -d docker sh tools/test.sh   # tests of core/
 tools/dry.sh                  # build/dry.exe: clicks are only logged; see bar/native/test
 build/index_test.exe FOLDER   # the file index, checked in an empty folder
+build/setup_test.exe          # the folder switch, on registry keys of its own
 ```
 
 `core/` decides sizes, layout, grouping and settings. `bar/*.blood` is the event loop and drawing. `bar/native/` talks to Windows.

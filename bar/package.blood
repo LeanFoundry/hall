@@ -7,7 +7,7 @@ Package {
     ffi: Ffi {
         symbols: ["wb_*"]
         windows: Link {
-            c_sources: ["native/host.c", "native/windows.c", "native/tray.c", "native/shell.c", "native/index.c", "native/search.c", "native/files.c"]
+            c_sources: ["native/host.c", "native/windows.c", "native/tray.c", "native/shell.c", "native/index.c", "native/search.c", "native/files.c", "native/setup.c"]
             include_dirs: ["native"]
             c_flags: ["-std=c23"]
         }

@@ -92,6 +92,7 @@ pub extern service Host {
     fn toggle_mute() = "wb_toggle_mute"
     fn win_key(key: i32) = "wb_win_key"
     fn autostart(want: i32) -> bool = "wb_autostart"
+    fn folders(want: i32) -> bool = "wb_folders"
 
     fn search(show: bool) = "wb_search"
     fn search_quit() = "wb_search_quit"

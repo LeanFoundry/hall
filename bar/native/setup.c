@@ -1,0 +1,78 @@
+// What makes Windows use WinBlood's own windows: the program that opens folders, and the entries in the Start menu.
+// Everything is written for this user only, so Windows asks for no approval, and taking it back leaves Windows as it was.
+#include "host.h"
+#include <objbase.h>
+#include <propkey.h>
+#include <propvarutil.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+
+#ifndef CLASSES
+#define CLASSES L"Software\\Classes\\" // the test has its own
+#endif
+
+// The last one is the folder window of Win+E and of Explorer's own button.
+static const wchar_t *const kinds[] = { L"Directory\\shell\\open", L"Drive\\shell\\open", L"Folder\\shell\\open",
+    L"CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\\shell\\opennewwindow" };
+
+static void key_of(int i, const wchar_t *below, wchar_t *out) { swprintf(out, 300, L"%ls%ls%ls", CLASSES, kinds[i], below); }
+
+static bool ours(int i) {
+    wchar_t key[300], value[1024] = L"", self[MAX_PATH];
+    DWORD size = sizeof value;
+    key_of(i, L"\\command", key);
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    return RegGetValueW(HKEY_CURRENT_USER, key, nullptr, RRF_RT_REG_SZ, nullptr, value, &size) == ERROR_SUCCESS && wcsstr(value, self);
+}
+
+static void shortcut(const wchar_t *name, const wchar_t *arguments, const wchar_t *id, const wchar_t *icon_file, int icon, bool want) {
+    wchar_t *folder = nullptr, path[MAX_PATH], self[MAX_PATH];
+    if (FAILED(SHGetKnownFolderPath(&FOLDERID_Programs, 0, nullptr, &folder))) return;
+    swprintf(path, MAX_PATH, L"%ls\\%ls.lnk", folder, name);
+    CoTaskMemFree(folder);
+    if (!want) { DeleteFileW(path); return; }
+    IShellLinkW *link = nullptr;
+    IPropertyStore *facts = nullptr;
+    IPersistFile *file = nullptr;
+    PROPVARIANT value = { .vt = VT_LPWSTR, .pwszVal = (wchar_t *)id };
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&link))) return;
+    IShellLinkW_SetPath(link, self);
+    IShellLinkW_SetArguments(link, arguments);
+    IShellLinkW_SetIconLocation(link, icon_file, icon);
+    if (SUCCEEDED(IShellLinkW_QueryInterface(link, &IID_IPropertyStore, (void **)&facts))) {
+        IPropertyStore_SetValue(facts, &PKEY_AppUserModel_ID, &value);
+        IPropertyStore_Commit(facts);
+        IPropertyStore_Release(facts);
+    }
+    if (SUCCEEDED(IShellLinkW_QueryInterface(link, &IID_IPersistFile, (void **)&file))) {
+        IPersistFile_Save(file, path, TRUE);
+        IPersistFile_Release(file);
+    }
+    IShellLinkW_Release(link);
+}
+
+// 1 opens folders with WinBlood, 0 gives them back to Explorer, -1 only asks. True: WinBlood opens them.
+bool wb_folders(int32_t want) {
+    wchar_t key[300], line[MAX_PATH + 32], self[MAX_PATH];
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    for (int i = 0; i < 4 && want >= 0; i++) {
+        key_of(i, L"\\command", key);
+        if (want) {
+            swprintf(line, MAX_PATH + 32, i == 3 ? L"\"%ls\" --files" : L"\"%ls\" --files \"%%1\"", self);
+            RegSetKeyValueW(HKEY_CURRENT_USER, key, nullptr, REG_SZ, line, (DWORD)(wcslen(line) + 1) * 2);
+            // Windows' own entry names a component here, which would win over the line above.
+            RegSetKeyValueW(HKEY_CURRENT_USER, key, L"DelegateExecute", REG_SZ, L"", 2);
+        } else if (ours(i)) {
+            key_of(i, L"", key);
+            RegDeleteTreeW(HKEY_CURRENT_USER, key);
+            *wcsrchr(key, L'\\') = 0;
+            SHDeleteEmptyKeyW(HKEY_CURRENT_USER, key); // stays when it holds other menu entries
+        }
+    }
+    if (want >= 0) {
+        shortcut(L"WinBlood Files", L"--files", L"WinBlood.Files", L"%SystemRoot%\\System32\\imageres.dll", -3, want);
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    }
+    return ours(0) && ours(1) && ours(2);
+}
