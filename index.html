@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WinBlood: a slim taskbar for Windows 11</title>
+<meta name="description" content="A taskbar 24 pixels high for Windows 11, with its own search, file manager, Task Manager, disk map and photo viewer. One program of 0.9 MB, written in Blood and inspired by WinRust.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23305246'/%3E%3Crect x='5' y='21' width='22' height='5' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="font.css"><link rel="stylesheet" href="site.css"></head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><button id="toggle" type="button" aria-controls="side" aria-expanded="false">Contents</button><a class="home" rel="home" href="./">WinBlood</a><nav aria-label="Links"><a href="https://github.com/LeanFoundry/winblood">GitHub</a><a href="https://leanfoundry.github.io/">Lean Foundry</a></nav></header>
+<nav id="side" aria-label="Contents"><a href="#bar">The bar</a><a href="#search">Search</a><a href="#files">Files</a><a href="#disk">Disk usage</a><a href="#tasks">Task Manager, Photos</a><a href="#compare">Compared with WinRust</a><a href="#more">What only WinRust does</a><a href="#method">How it was measured</a><a href="#install">Install</a><a href="#remove">Remove</a><a href="#limits">Before you use it</a></nav>
+<main id="main">
+<section class="open">
+  <div class="offer"><h1 class="ts-title">A slim taskbar for Windows 11</h1>
+  <p>It brings its own search, file manager, Task Manager, disk map and photo viewer, all in one 0.9 MB program.</p>
+  <div class="act"><a class="button" href="#install">Install WinBlood</a><a class="button quiet" href="#compare">Compare with WinRust</a></div></div>
+  <div class="desk"><img src="files.webp" width="1600" height="1027" alt="The file manager of WinBlood with the Windows folder open"></div>
+  <div class="wb" role="img" aria-label="The bar, drawn at its height of 24 pixels"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.600 10 3.600v7.600H3zM11.200 3.400 21 2v9.200h-9.800zM3 12.600h7v7.600l-7-1zM11.200 12.600H21V22l-9.800-1.400z" fill="#4cc2ff"/></svg></span><span class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h7l2 2h11v13H2z" fill="#ffc83d"/><path d="M2 10h20v10H2z" fill="#ffd978"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="#d9dedc"/><path d="m6 9 3 3-3 3M11 16h6" stroke="#1c1c1c" stroke-width="2" fill="none"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v20H5z" fill="#9fd8ef"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#1c1c1c" stroke-width="1.600"/></svg></span><em></em><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9c6-5.500 14-5.500 20 0M5.500 12.800c4-3.600 9-3.600 13 0M9 16.400c2-1.700 4-1.700 6 0" stroke="#fff" stroke-width="2" fill="none"/><circle cx="12" cy="19.600" r="1.600" fill="#fff"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="none" stroke="#fff" stroke-width="2"/><path d="M16 8.500c2 2 2 5 0 7M19 6c3.500 3.500 3.500 8.500 0 12" stroke="#fff" stroke-width="2" fill="none"/></svg></span><time>10:31</time></div>
+</section>
+
+<section id="bar">
+  <h2 class="ts-title">As low as 24 pixels</h2>
+  <div class="split wide-right"><div><p class="lead">The taskbar of Windows 11 is 48 pixels high. Choose how much of that goes back to your windows.</p>
+  <fieldset class="pick"><legend>Height of the bar</legend><input type="radio" name="h" id="h24" value="24" checked><label for="h24">24</label><input type="radio" name="h" id="h28" value="28"><label for="h28">28</label><input type="radio" name="h" id="h36" value="36"><label for="h36">36</label><input type="radio" name="h" id="h42" value="42"><label for="h42">42</label><input type="radio" name="h" id="h48" value="48"><label for="h48">48</label><input type="radio" name="h" id="h56" value="56"><label for="h56">56</label></fieldset>
+  <ul class="plain"><li>Previews of a program’s windows when you point at it</li><li>Tray icons, network, volume, battery and clock, each of which you can hide</li><li>A guard process that puts the Windows taskbar back when the bar ends</li></ul></div>
+  <div class="try"><div class="room"><p aria-live="polite"><output id="won">24 pixels</output> <span id="wonwhat">more for your windows</span></p></div><div class="wb" role="img" aria-label="Drawing of the bar at the chosen height"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.600 10 3.600v7.600H3zM11.200 3.400 21 2v9.200h-9.800zM3 12.600h7v7.600l-7-1zM11.200 12.600H21V22l-9.800-1.400z" fill="#4cc2ff"/></svg></span><span class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h7l2 2h11v13H2z" fill="#ffc83d"/><path d="M2 10h20v10H2z" fill="#ffd978"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" fill="#d9dedc"/><path d="m6 9 3 3-3 3M11 16h6" stroke="#1c1c1c" stroke-width="2" fill="none"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v20H5z" fill="#9fd8ef"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#1c1c1c" stroke-width="1.600"/></svg></span><em></em><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9c6-5.500 14-5.500 20 0M5.500 12.800c4-3.600 9-3.600 13 0M9 16.400c2-1.700 4-1.700 6 0" stroke="#fff" stroke-width="2" fill="none"/><circle cx="12" cy="19.600" r="1.600" fill="#fff"/></svg></span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="none" stroke="#fff" stroke-width="2"/><path d="M16 8.500c2 2 2 5 0 7M19 6c3.500 3.500 3.500 8.500 0 12" stroke="#fff" stroke-width="2" fill="none"/></svg></span><time>10:31</time></div><p class="cap">Drawing at actual size</p></div></div>
+  <figure class="shot"><img loading="lazy" src="settings.webp" width="1600" height="1008" alt="Settings with switches for tray icons and the items on the bar, its height, starting at sign-in and opening folders"><figcaption>In the settings, the bar follows each switch at once.</figcaption></figure>
+</section>
+
+<section id="search" class="dark">
+  <h2 class="ts-title">Alt+Space finds it</h2>
+  <div class="split"><div class="query"><label for="sum">Try a sum</label><input id="sum" value="(2+3)*4" autocomplete="off" spellcheck="false"><output id="result" for="sum">20</output></div>
+  <div><p class="lead">One window for apps, files, folders and sums. It knows the names on all fixed drives, without administrator rights and without the search service of Windows.</p>
+  <dl class="keys"><div><dt><kbd>Enter</kbd></dt><dd>Opens the result, or copies a sum’s result</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd>Shows the file in its folder</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>Opens it as administrator</dd></div></dl></div></div>
+</section>
+
+<section id="files">
+  <h2 class="ts-title">Your folders, in tabs</h2>
+  <div class="split"><p class="lead">Switch on “Open folders with WinBlood”, and Win+E and every opened folder come here. The list inside is Windows’ own, so menus, dragging, renaming and undo work as you know them.</p>
+  <dl class="keys"><div><dt><kbd>Ctrl</kbd> <kbd>T</kbd></dt><dd>New tab</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>L</kbd></dt><dd>Type a path</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Filter by name</dd></div><div><dt><kbd>Alt</kbd> <kbd>Up</kbd></dt><dd>Folder above</dd></div></dl></div>
+</section>
+
+<section id="disk" class="map">
+  <div class="split wide-right"><div><h2 class="ts-title">See what fills a drive</h2><p class="lead">The larger the tile, the more room it takes. Click a folder to go in, right-click to come back.</p><p>A file with several names counts once. Folders that are closed to you are counted below the map.</p></div>
+  <figure><img loading="lazy" src="disk.webp" width="1600" height="1079" alt="Disk usage with the Windows folder: System32 takes 7.40 GB and WinSxS 5.59 GB"><figcaption>The Windows folder, given a drive letter of its own for this picture</figcaption></figure></div>
+</section>
+
+<section id="tasks">
+  <div class="two"><div><h2 class="ts-title">Task Manager</h2><p class="lead">Processes by app, performance, startup apps, services and details, read once a second.</p><dl class="keys"><div><dt><kbd>Tab</kbd></dt><dd>Next page</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Filter by name</dd></div><div><dt><kbd>Delete</kbd></dt><dd>End the task</dd></div></dl></div>
+  <div><h2 class="ts-title">Photos</h2><p class="lead">Every picture Windows has a codec for, moving GIFs, and the other pictures of the folder.</p><dl class="keys"><div><dt><kbd>Left</kbd> or <kbd>Right</kbd></dt><dd>Picture before, next</dd></div><div><dt><kbd>1</kbd> or <kbd>0</kbd></dt><dd>Actual size, fitted</dd></div><div><dt><kbd>F5</kbd></dt><dd>Slide show</dd></div></dl></div></div>
+</section>
+
+<section id="compare" class="tint">
+  <h2 class="ts-title">Smaller than WinRust, and it does less</h2>
+  <p class="lead"><a href="https://github.com/HuhDept/WinRust">WinRust</a> gave WinBlood its ideas. These are the parts that both have.</p>
+  <div class="two big"><div><h3>Size of the programs</h3><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:2.5%"></i><b>0.92 MB</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:100.0%"></i><b>37.3 MB</b></dd></div></dl><p class="note">One program against the ten it stands in for</p></div>
+  <div><h3>Memory of what always runs</h3><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:89.0%"></i><b>59.7 MB</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:100.0%"></i><b>67.1 MB</b></dd></div></dl><p class="note">Bar, search and helpers. WinRust’s figure is from its own README, on another PC.</p></div></div>
+  <h3 class="sub">Memory of an open window</h3><div class="grid"><div class="panel"><h4>Files</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:11.0%"></i><b>11.9 MB</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:16.2%"></i><b>17.5 MB</b></dd></div></dl></div><div class="panel"><h4>Task Manager</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:12.2%"></i><b>13.2 MB</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:12.2%"></i><b>13.2 MB</b></dd></div></dl></div><div class="panel"><h4>Photos</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:22.0%"></i><b>23.8 MB</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:47.3%"></i><b>51.2 MB</b></dd></div></dl></div><div class="panel"><h4>Disk usage</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:38.3%"></i><b>41.4 MB</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:100.0%"></i><b>108.2 MB</b></dd></div></dl></div></div>
+  <p class="note">The two Task Managers are level at rest. While drawing, once a second, WinBlood rises to 25 MB for a moment and WinRust to 13.6 MB.</p>
+  <h3 class="sub">Time until a window opens</h3><div class="grid"><div class="panel"><h4>Files</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:78.3%"></i><b>83 ms</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:84.9%"></i><b>90 ms</b></dd></div></dl></div><div class="panel"><h4>Task Manager</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:40.6%"></i><b>43 ms</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:51.9%"></i><b>55 ms</b></dd></div></dl></div><div class="panel"><h4>Photos</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:46.2%"></i><b>49 ms</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:17.0%"></i><b>18 ms</b></dd></div></dl></div><div class="panel"><h4>Disk usage</h4><dl class="bars"><div class="us"><dt>WinBlood</dt><dd><i style="width:23.6%"></i><b>25 ms</b></dd></div><div class=""><dt>WinRust</dt><dd><i style="width:100.0%"></i><b>106 ms</b></dd></div></dl></div></div>
+  <p class="note">In Photos, WinRust shows an empty window first and the picture after about 50 ms. WinBlood opens with the picture in it.</p>
+</section>
+
+<section id="more">
+  <h2 class="ts-title">What only WinRust does</h2>
+  <p class="lead">If you need any of these, take <a href="https://github.com/HuhDept/WinRust">WinRust</a>.</p>
+  <div class="lists"><div><h3>On the bar</h3><ul class="plain"><li>The bar on any screen edge</li><li>Thirteen styles</li><li>Community mods and widgets</li><li>Fifteen languages</li></ul></div><div><h3>In the search</h3><ul class="plain"><li>Text inside files, PDF and Office documents</li><li>Windows tools and settings by name</li></ul></div><div><h3>In the file manager</h3><ul class="plain"><li>ZIP and 7z</li><li>Its own copier, faster with many small files</li><li>The desktop itself</li></ul></div><div><h3>Around Windows</h3><ul class="plain"><li>Notepad, Calculator, Registry Editor and other tools</li><li>A disk cleaner with a quarantine</li><li>Switches for telemetry and services</li><li>An installer that undoes everything</li></ul></div></div>
+</section>
+
+<section id="method" class="tint">
+  <h2 class="ts-title">How it was measured</h2>
+  <dl class="facts">
+  <div><dt>Where</dt><dd>One PC on 2027-01-01: Ryzen 7 9700X, Windows 11 Pro, screen at 200%. The same folder, the same picture of 4000 × 3000 pixels and the same drive for both.</dd></div>
+  <div><dt>Versions</dt><dd>WinRust 0.9.0. WinBlood at commit <a href="https://github.com/LeanFoundry/winblood/commit/b100c61">b100c61</a>, as built by GitHub. The download, v0.1.0, is older and needs more: Files took 23.6 MB and 197 ms, for example.</dd></div>
+  <div><dt>Memory</dt><dd>Private memory, the middle of 120 readings that start 3 seconds after the program. WinRust’s disk map is a single reading from the same day. With the Windows libraries that programs share, Files takes 42 MB in WinBlood and 33 MB in WinRust.</dd></div>
+  <div><dt>Time</dt><dd>From starting the program to its visible window, the middle of 7 runs.</dd></div>
+  <div><dt>What always runs</dt><dd>WinBlood: bar 6.6, guard 1.8 and search 51.3 MB, with 1.4 million names. WinRust: topbar 7.7, rs-launcher 1.4, rs-shell 1.3 and rs 56.7 MB, from its <a href="https://github.com/HuhDept/WinRust#background-load">README</a>, which does not say how many names.</dd></div>
+  <div><dt>Size</dt><dd>WinRust’s ten programs for the same work, added up. Its installer holds many more.</dd></div></dl>
+</section>
+
+<section id="install">
+  <h2 class="ts-title">Install</h2>
+  <p class="lead">You need Windows 11 on x86-64 with AVX2, which means Intel Haswell, AMD Zen or newer. Administrator rights are not needed.</p>
+  <ol class="steps"><li><h3>Download, check and unpack</h3><p>Paste this in PowerShell. It unpacks the program only if its checksum is right.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands to download"><code>$zip = "winblood-v0.1.0-windows-x64.zip"
+$from = "https://github.com/LeanFoundry/winblood/releases/download/v0.1.0"
+curl.exe -LO "$from/$zip" -LO "$from/SHA256SUMS"
+if ((Get-FileHash $zip).Hash -eq (Get-Content SHA256SUMS).Split(" ")[0]) {
+    Expand-Archive $zip "$env:LOCALAPPDATA\Programs\WinBlood"
+} else { "The download is damaged. Nothing was unpacked." }</code></pre></div></li>
+  <li><h3>Look at it first</h3><p>The program is not code-signed. If SmartScreen warns, choose “More info”, then “Run anyway”. The bar appears above your taskbar as a preview and changes nothing else. Right-click it to quit.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands for the preview"><code>cd "$env:LOCALAPPDATA\Programs\WinBlood\winblood-v0.1.0-windows-x64"
+.\winblood.exe</code></pre></div></li>
+  <li><h3>Let it take the taskbar’s place</h3><p>The settings have “Start when I sign in”.</p><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Command to use the bar"><code>.\winblood.exe --live</code></pre></div></li></ol>
+</section>
+
+<section id="remove" class="tint">
+  <h2 class="ts-title">Remove</h2>
+  <div class="split wide-right"><ol class="num"><li>In the settings, switch off “Start when I sign in” and “Open folders with WinBlood”.</li><li>Run <code>winblood.exe --quit</code>. The Windows taskbar comes back.</li><li>Run the commands shown here in PowerShell.</li><li>Delete the folder with the program.</li></ol><div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0" aria-label="Commands to remove"><code>Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\WinBlood *.lnk"
+Remove-Item -Recurse HKCU:\Software\Classes\WinBlood.Photo
+Remove-Item -Recurse "$env:APPDATA\WinBlood"</code></pre></div></div>
+</section>
+
+<section id="limits" class="dark">
+  <h2 class="ts-title">Before you use it</h2>
+  <ul class="limits"><li>It has run on one PC only.</li><li>Nobody has audited the code.</li><li><a href="https://github.com/anomalyco/blood">Blood</a>, the language it is written in, is a pre-alpha.</li></ul>
+  <div class="act"><a class="button" href="https://github.com/LeanFoundry/winblood/releases/latest">See the release</a><a class="button quiet" href="https://github.com/LeanFoundry/winblood">Read the code</a></div>
+</section>
+</main>
+<footer><span>Apache License 2.0</span><a href="https://github.com/LeanFoundry/winblood/blob/main/NOTICE">Notice about WinRust</a><a href="https://github.com/LeanFoundry/winblood/issues">Report a problem</a><a href="OFL.txt">Font license</a></footer>
+<script src="site.js"></script>
+</body></html>
