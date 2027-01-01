@@ -4,6 +4,8 @@
 #define KEPT L"SOFTWARE\\HallTest\\Tuning"
 #define USER_ROOT L"Software\\HallTest\\"
 #define MACHINE_ROOT L"SOFTWARE\\HallTest\\"
+#define AI_SERVICES { "HallTestService", 3 }
+#define END_IDLE false // the real Edge and search window stay
 #include "../tune.c"
 
 static int failed, checks;
@@ -12,6 +14,50 @@ static void check(bool ok, const char *what) { checks++; if (!ok) { failed++; pr
 static const char name[] = "HallTestService";
 #define SERVICE (const uint8_t *)name, sizeof name - 1
 static int state(void) { return wb_tune_service(SERVICE); }
+
+static DWORD rule(const wchar_t *key, const wchar_t *name) { return number(HKEY_LOCAL_MACHINE, key, name, 99); }
+
+// Needs the test's service.
+static void artificial(void) {
+    const wchar_t *ai = WINDOWS_RULES L"WindowsAI", *copilot = WINDOWS_RULES L"WindowsCopilot";
+    put(HKEY_LOCAL_MACHINE, copilot, L"TurnOffWindowsCopilot", 1); // off before Hall
+    put(HKEY_LOCAL_MACHINE, ai, L"AllowRecallEnablement", 1);
+    check(wb_tune_rule(AI) == 1, "AI is on while a part of it is");
+    check(!wb_tune_rule_set(AI, false) && wb_tune_rule(AI) == 0, "AI off");
+    check(state() == 4 && rule(ai, L"AllowRecallEnablement") == 0 && rule(ai, L"DisableClickToDo") == 1, "its service and its rules");
+    drop(ai, L"DisableClickToDo");
+    check(wb_tune_rule(AI) == 1, "another program switched a part on");
+    check(!wb_tune_rule_set(AI, false) && !wb_tune_rule_set(AI, false) && wb_tune_rule(AI) == 0, "off again, and twice is no failure");
+    check(!wb_tune_rule_set(AI, true) && wb_tune_rule(AI) == 1 && state() == 5, "AI on, its service as before");
+    check(rule(copilot, L"TurnOffWindowsCopilot") == 1 && rule(ai, L"AllowRecallEnablement") == 1 && rule(ai, L"DisableClickToDo") == 99, "every rule as it was before");
+}
+
+static void policies(void) {
+    for (int which = WIDGETS; which <= EDGE; which++) {
+        check(wb_tune_rule(which) == 1, "on when no rule says otherwise");
+        check(!wb_tune_rule_set(which, false) && wb_tune_rule(which) == 0, "switched off");
+        check(!wb_tune_rule_set(which, true) && wb_tune_rule(which) == 1, "switched on");
+    }
+    put(HKEY_LOCAL_MACHINE, WIDGET_RULES, OLD_WIDGET_RULE, 0);
+    check(wb_tune_rule(WIDGETS) == 0 && !wb_tune_rule_set(WIDGETS, true) && wb_tune_rule(WIDGETS) == 1, "widgets on although the older rule had them off");
+    check(rule(EDGE_RULES, L"StartupBoostEnabled") == 99 && rule(KEPT, L"Rule3") == 99, "nothing stays behind");
+    put(HKEY_LOCAL_MACHINE, WINDOWS_RULES L"Windows Search", L"DisableSearch", 1);
+    check(wb_tune_rule(SEARCH) == 0 && !wb_tune_rule_set(SEARCH, true) && wb_tune_rule(SEARCH) == 1, "on although it was off before Hall");
+}
+
+static void picture(void) {
+    wchar_t path[MAX_PATH];
+    put_text(DESKTOP, L"WallPaper", L"C:\\own.jpg");
+    picture_setting(false);
+    check(!text(DESKTOP, L"WallPaper", path), "no picture");
+    picture_setting(false);
+    picture_setting(true);
+    check(text(DESKTOP, L"WallPaper", path) && !wcscmp(path, L"C:\\own.jpg"), "the picture from before");
+    picture_setting(false);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, HALL, L"Picture");
+    picture_setting(true);
+    check(text(DESKTOP, L"WallPaper", path) && wcsstr(path, L"TranscodedWallpaper"), "without a note Explorer's copy");
+}
 
 static void services(SC_HANDLE all) {
     SC_HANDLE one = OpenServiceW(all, L"HallTestService", SERVICE_ALL_ACCESS); // left by a run that was cut off
@@ -30,6 +76,7 @@ static void services(SC_HANDLE all) {
     }
     set_start_type(one, SERVICE_DISABLED);
     check(!wb_tune_service_set(SERVICE, true, 5) && state() == 5, "without a note Windows' usual way counts");
+    artificial();
     DeleteService(one);
     CloseServiceHandle(one);
 }
@@ -97,6 +144,7 @@ int main(void) {
         services(all);
         page_file();
         shields();
+        policies();
         RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\HallTest");
         CloseServiceHandle(all);
     } else {
@@ -111,6 +159,7 @@ int main(void) {
         put(HKEY_CURRENT_USER, GAMES, L"GameDVR_Enabled", 0);
         check(wb_tune_effect(2, -1) == 0, "off when one of its two switches is");
         bins();
+        picture();
         check(wb_tune_effect(0, -1) == 1, "transparency is on when Windows says nothing");
     } else printf("another account's session: effects left out\n");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTest");

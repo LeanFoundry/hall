@@ -2,14 +2,14 @@
 namespace core.tune
 
 @derive(Copy, Eq, Show)
-pub enum Kind { Service, Effect, Plan, Space, Shield }
+pub enum Kind { Service, Effect, Plan, Space, Shield, Rule }
 
 /// What switching it off costs: nothing that most people notice, room on the disk that something uses, something that stops working, or protection.
 @derive(Copy, Eq, Show)
 pub enum Level { Safe, Power, Space, Caution, Danger }
 
 /// `number`: how Windows starts a service when nothing else is known, 2 automatic, 3 manual, 5 delayed;
-/// for the other kinds its place in `wb_tune_effect`, `wb_tune_space` or `wb_tune_shield`.
+/// for the other kinds its place in `wb_tune_effect`, `wb_tune_space`, `wb_tune_shield` or `wb_tune_rule`.
 pub struct Item { pub level: Level, pub kind: Kind, pub name: str, pub number: i64, pub glyph: i64, pub title: str, pub note: str }
 
 fn service(level: Level, name: str, number: i64, glyph: i64, title: str, note: str) -> Item {
@@ -23,6 +23,7 @@ fn other(level: Level, kind: Kind, number: i64, glyph: i64, title: str, note: st
 /// Guards Defender's switch. No program can change it, so its row leads to the page where the user can.
 pub const TAMPER: i64 = 4
 const BIN: i64 = 3
+const AI: i64 = 0
 
 /// In the order of the groups.
 pub fn items() -> Vec<Item> {
@@ -34,6 +35,8 @@ pub fn items() -> Vec<Item> {
     out.push(service(.Safe, "MapsBroker", 5, 0xE707, "Offline maps", "Lets apps read downloaded maps"))
     out.push(service(.Safe, "DoSvc", 2, 0xE896, "Delivery Optimization", "Shares Windows updates with other PCs nearby"))
     out.push(service(.Safe, "DusmSvc", 2, 0xE9D2, "Data usage", "Counts network use for each app"))
+    out.push(other(.Safe, .Rule, 1, 0xE80A, "Widgets", "The board with news and weather"))
+    out.push(other(.Safe, .Rule, 3, 0xE774, "Edge in the background", "Edge waits in memory to open faster"))
     out.push(other(.Safe, .Effect, 0, 0xE790, "Transparency", "See-through menus and windows"))
     out.push(other(.Safe, .Effect, 1, 0xE8B9, "Animations", "Windows and menus that glide and fade"))
     out.push(other(.Power, .Plan, 0, 0xE945, "High performance", "Keeps the processor fast, and uses more power"))
@@ -41,12 +44,14 @@ pub fn items() -> Vec<Item> {
     out.push(other(.Space, .Space, 1, 0xE708, "Hibernation", "Keeps open work without power, and starts faster"))
     out.push(other(.Space, .Effect, BIN, 0xE74D, "Large Recycle Bin", "Off: 100 MB for each drive"))
     out.push(other(.Space, .Space, 2, 0xE777, "Restore points", "Take back a bad update; off keeps the old ones"))
+    out.push(other(.Caution, .Rule, AI, 0xE99A, "Copilot and other AI", "Also Recall, Click to Do, and AI in Edge and Paint"))
+    out.push(other(.Caution, .Rule, 2, 0xE773, "Windows Search window", "Win+S, and typing in Windows' Start menu"))
+    out.push(other(.Caution, .Effect, 4, 0xE91B, "Desktop background", "Off: a black desktop"))
     out.push(service(.Caution, "WSearch", 5, 0xE721, "Windows Search index", "Hall's search does not need it, Outlook's does"))
     out.push(service(.Caution, "SysMain", 2, 0xE7B8, "Preloading (SysMain)", "Without it programs may open slower"))
     out.push(service(.Caution, "InventorySvc", 5, 0xE9D5, "Compatibility inventory", "Other parts of Windows use its list of the PC"))
     out.push(service(.Caution, "Spooler", 2, 0xE749, "Printing", "Nothing prints without it, not even to PDF"))
     out.push(service(.Caution, "edgeupdate", 2, 0xE117, "Edge updater", "Keeps Microsoft Edge up to date"))
-    out.push(service(.Caution, "WSAIFabricSvc", 2, 0xE99A, "Windows AI components", "Runs Windows' built-in AI features"))
     out.push(service(.Caution, "CDPSvc", 2, 0xE975, "Connected devices", "Phone Link, nearby sharing and handoff"))
     out.push(service(.Caution, "DPS", 2, 0xE90F, "Diagnostics", "Runs Windows' troubleshooters"))
     out.push(service(.Caution, "iphlpsvc", 2, 0xE968, "IP Helper", "IPv6 tunnels and some VPNs need it"))
@@ -69,11 +74,12 @@ pub fn steps(on: bool) -> str {
 }
 
 /// True for what Windows lets only an administrator change.
-pub fn guarded(item: Item) -> bool { item.kind == .Service || item.kind == .Space || (item.kind == .Shield && item.number != TAMPER) }
+pub fn guarded(item: Item) -> bool { item.kind == .Service || item.kind == .Space || item.kind == .Rule || (item.kind == .Shield && item.number != TAMPER) }
 
 /// What the user has to agree to before files or protection are gone. Tamper Protection has its steps instead.
 pub fn warning(item: Item) -> str {
     if item.kind == .Effect && item.number == BIN { return "Give the Recycle Bin 100 MB for each drive?\n\nWhat does not fit is then deleted for good, and what is in the bin now may go too." }
+    if item.kind == .Rule && item.number == AI { return "Switch off Copilot and the other AI in Windows?\n\nIf this PC has Recall, its saved snapshots are deleted for good, and Windows removes Recall at the next restart." }
     if item.level != .Danger || item.number == TAMPER { return "" }
     let what = if item.number == 0 { "Nothing checks files and programs for harm until you switch it on again." } else if item.number == 1 { "Every device on your network can then reach what this PC offers." } else if item.number == 2 { "Security fixes arrive only when you look for updates in Windows' settings." } else { "Harmful drivers can then get into Windows' core more easily. It counts from the next restart." }
     "Switch off \"${item.title}\"?\n\n${what}"

@@ -59,6 +59,7 @@ fn load_tune(mut s: Tune) needs { Host } {
             .Plan => Host.tune_plan(-1)
             .Space => Host.tune_space(i.number.to_i32())
             .Shield => Host.tune_shield(i.number.to_i32())
+            .Rule => Host.tune_rule(i.number.to_i32())
         }
         now.push(state.to_i64())
     }
@@ -79,6 +80,7 @@ fn switch_item(s: Tune, at: u64, want: bool) -> i32 needs { Host } {
         .Plan => if Host.tune_plan(to) == to { 0 } else { 2 }
         .Space => Host.tune_space_set(item.number.to_i32(), want)
         .Shield => Host.tune_shield_set(item.number.to_i32(), want)
+        .Rule => Host.tune_rule_set(item.number.to_i32(), want)
     }
 }
 

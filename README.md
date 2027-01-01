@@ -116,14 +116,14 @@ Processes by app, performance, startup apps, services and details, read once a s
 
 ## Tuning
 
-`hall --tune` has a switch for each thing Windows does; services, the page file, the Recycle Bin, the power plan and the firewall come back the way they were before. A shield marks what needs an administrator: Windows asks at the click, and the new window does that click.
+`hall --tune` has a switch for each thing Windows does; services, Windows' rules, the desktop background, the page file, the Recycle Bin, the power plan and the firewall come back the way they were before. A shield marks what needs an administrator: Windows asks at the click, and the new window does that click.
 
 | Group | Switches |
 | --- | --- |
-| **Safe to switch off** | Diagnostic data, Health and optimized experiences, Compatibility Assistant, link tracking, offline maps, Delivery Optimization, Data usage, transparency, animations. **Switch all off** does all of them at once; when all are off, the button switches them all on. |
+| **Safe to switch off** | Diagnostic data, Health and optimized experiences, Compatibility Assistant, link tracking, offline maps, Delivery Optimization, Data usage, widgets, Edge in the background, transparency, animations. **Switch all off** does all of them at once; when all are off, the button switches them all on. |
 | **Power** | The plan High performance. |
 | **Disk space** | The page file (swap), hibernation with its Fast Startup, a Recycle Bin of more than 100 MB for each drive, and new restore points. The page file goes or comes at the next restart. |
-| **Caution** | Windows Search index, SysMain, compatibility inventory, printing, the Edge updater, Windows AI components, connected devices, diagnostics, IP Helper, file sharing, game recording. Each row says what stops working. |
+| **Caution** | Copilot and other AI, the Windows Search window, the desktop background, Windows Search index, SysMain, compatibility inventory, printing, the Edge updater, connected devices, diagnostics, IP Helper, file sharing, game recording. Each row says what stops working. |
 | **Danger** | Tamper Protection, Defender's real-time protection, the firewall, automatic updates, memory integrity. Hall asks before it switches one off. |
 
 Defender stays on while Windows' Tamper Protection is on, and no program can switch that off. Its row shows the steps and opens the right page of Windows Security:
@@ -131,7 +131,16 @@ Defender stays on while Windows' Tamper Protection is on, and no program can swi
 1. Scroll down to **Tamper Protection** and switch it off. It needs no restart.
 2. Switch **Defender real-time protection** off in Hall.
 
-Memory integrity changes after a restart. `%APPDATA%\Hall\tune.txt` keeps the window's place, and `HKLM\SOFTWARE\Hall\Tuning` how the services, the page file and the firewall were.
+Four switches set Windows' own rules (policies), which count for everyone on the PC. Edge and Windows' settings then say that an organization manages them.
+
+- **Copilot and other AI**: Copilot, Recall, Click to Do, the assistant in Windows' settings, AI models for apps, AI in Paint and Notepad, the sidebar and the local AI model of Edge, and the services `WSAIFabricSvc` and `AarSvc`. Where there is Recall, its snapshots are deleted for good, so Hall asks first. Edge keeps its sidebar in a profile with a Microsoft account.
+- **Windows Search window**: ends `SearchHost` and its WebView2 processes. Win+S and typing in Windows' Start menu stop working; Hall's search does not need them.
+- **Edge in the background**: no startup boost, no background apps. Edge takes its `MicrosoftEdgeAutoLaunch` entry out of the sign-in programs itself at the next sign-in.
+- **Widgets**: the board, its taskbar button and the lock screen.
+
+An open Edge or Copilot window stays open. **Desktop background** off gives a black desktop; the picture, slide show or Spotlight comes back with it.
+
+Memory integrity changes after a restart. `%APPDATA%\Hall\tune.txt` keeps the window's place, and `HKLM\SOFTWARE\Hall\Tuning` how the services, the rules, the page file and the firewall were.
 
 ## Disk usage
 

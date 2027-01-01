@@ -1,8 +1,11 @@
 // What the tuning window reads and changes in Windows: services, effects, the power plan and protection.
 // What a service, the page file and the firewall were like is written down before they are switched off; switching them on brings exactly that back.
 #include "host.h"
+#include <dwmapi.h>
 #include <netfw.h>
 #include <powrprof.h>
+#include <shlobj.h>
+#include <tlhelp32.h>
 #include <wtsapi32.h>
 
 #ifndef TUNE_CLASS
@@ -12,6 +15,8 @@
 #define KEPT L"SOFTWARE\\Hall\\Tuning" // in HKEY_LOCAL_MACHINE: only an administrator can change what is brought back
 #define USER_ROOT L""
 #define MACHINE_ROOT L""
+#define AI_SERVICES { "WSAIFabricSvc", 2 }, { "AarSvc", 3 } // and how Windows starts them
+#define END_IDLE true
 #endif
 
 static DWORD number(HKEY root, const wchar_t *key, const wchar_t *name, DWORD otherwise) {
@@ -142,7 +147,61 @@ static bool large_bins(int want) {
     return large;
 }
 
-// 0 transparency, 1 animations, 2 game recording, 3 a Recycle Bin of more than 100 MB. `want` 1 or 0 switches it, -1 only asks. Returns what is on now; -1: not for this account.
+#define DESKTOP USER_ROOT L"Control Panel\\Desktop"
+#define HALL USER_ROOT L"Software\\Hall"
+
+static bool text(const wchar_t *key, const wchar_t *name, wchar_t out[MAX_PATH]) {
+    DWORD size = MAX_PATH * sizeof *out;
+    if (RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, nullptr, out, &size)) *out = 0;
+    return *out;
+}
+
+static void put_text(const wchar_t *key, const wchar_t *name, const wchar_t *value) { RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ, value, (DWORD)(wcslen(value) + 1) * 2); }
+
+// Without Explorer's desktop: Hall's reads the setting itself.
+static void picture_setting(bool want) {
+    wchar_t path[MAX_PATH];
+    if (!want && text(DESKTOP, L"WallPaper", path)) put_text(HALL, L"Picture", path);
+    if (!want) *path = 0;
+    // Explorer keeps a copy of the last picture here.
+    else if (!text(HALL, L"Picture", path)) ExpandEnvironmentStringsW(L"%APPDATA%\\Microsoft\\Windows\\Themes\\TranscodedWallpaper", path, MAX_PATH);
+    put_text(DESKTOP, L"WallPaper", path);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, DESKTOP, L"TranscodedImageCount"); // the pictures of single screens
+    if (want) RegDeleteKeyValueW(HKEY_CURRENT_USER, HALL, L"Picture");
+}
+
+// The picture or color behind the windows; off is black.
+static bool backdrop(int want) {
+    wchar_t path[MAX_PATH], rgb[16];
+    bool on = text(DESKTOP, L"WallPaper", path) || GetSysColor(COLOR_BACKGROUND);
+    if (want < 0 || on == want) return on;
+    COLORREF color = want ? number(HKEY_CURRENT_USER, HALL, L"Backdrop", 0) : 0;
+    if (!want) put(HKEY_CURRENT_USER, HALL, L"Backdrop", GetSysColor(COLOR_BACKGROUND));
+    IDesktopWallpaper *w = nullptr;
+    if (FindWindowW(L"Progman", nullptr)) {
+        if (FAILED(CoCreateInstance(&CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, &IID_IDesktopWallpaper, (void **)&w))) return on;
+        IDesktopWallpaper_SetBackgroundColor(w, color);
+        // Explorer keeps the picture, slide show or Spotlight meanwhile.
+        IDesktopWallpaper_Enable(w, want);
+        if (want && text(HALL, L"Picture", path) && SUCCEEDED(IDesktopWallpaper_SetWallpaper(w, nullptr, path))) RegDeleteKeyValueW(HKEY_CURRENT_USER, HALL, L"Picture");
+        IDesktopWallpaper_Release(w);
+    } else {
+        int which = COLOR_BACKGROUND;
+        swprintf(rgb, 16, L"%d %d %d", GetRValue(color), GetGValue(color), GetBValue(color));
+        put_text(USER_ROOT L"Control Panel\\Colors", L"Background", rgb);
+        SetSysColors(1, &which, &color);
+        picture_setting(want);
+        SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETDESKWALLPAPER, 0);
+    }
+    // Explorer writes it down a moment later.
+    for (int i = 0; i < 20 && on != want; i++) {
+        if (i) Sleep(100);
+        on = text(DESKTOP, L"WallPaper", path) || GetSysColor(COLOR_BACKGROUND);
+    }
+    return on;
+}
+
+// 0 transparency, 1 animations, 2 game recording, 3 a Recycle Bin of more than 100 MB, 4 the desktop's background. `want` 1 or 0 switches it, -1 only asks. Returns what is on now; -1: not for this account.
 int32_t wb_tune_effect(int32_t which, int32_t want) {
     static int own = -1;
     if (own < 0) own = own_account();
@@ -162,6 +221,7 @@ int32_t wb_tune_effect(int32_t which, int32_t want) {
         return on != 0;
     }
     if (which == 3) return large_bins(want);
+    if (which == 4) return backdrop(want);
     if (want >= 0) {
         put(HKEY_CURRENT_USER, CAPTURE, L"AppCaptureEnabled", (DWORD)want);
         put(HKEY_CURRENT_USER, GAMES, L"GameDVR_Enabled", (DWORD)want);
@@ -364,6 +424,129 @@ int32_t wb_tune_shield_set(int32_t which, bool on) {
     }
     if (which == 2) return answer(on ? drop(UPDATE_RULE, L"NoAutoUpdate") : put(HKEY_LOCAL_MACHINE, UPDATE_RULE, L"NoAutoUpdate", 1));
     return answer(put(HKEY_LOCAL_MACHINE, INTEGRITY, L"Enabled", on));
+}
+
+// ---------------------------------------------------------------- Windows' own rules (policies)
+
+#define WINDOWS_RULES MACHINE_ROOT L"SOFTWARE\\Policies\\Microsoft\\Windows\\"
+#define EDGE_RULES MACHINE_ROOT L"SOFTWARE\\Policies\\Microsoft\\Edge"
+#define PAINT_RULES MACHINE_ROOT L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint"
+#define WIDGET_RULES MACHINE_ROOT L"SOFTWARE\\Policies\\Microsoft\\Dsh"
+#define OLD_WIDGET_RULE L"AllowNewsAndInterests" // for a Windows without the two below; newer ones let programs delete it, but not write it
+enum { AI, WIDGETS, SEARCH, EDGE };
+#define MISSING 0xFFFFFFFF
+
+// `off`: the value that switches it off.
+static const struct { int which; const wchar_t *key, *name; DWORD off; } rules[] = {
+    { AI, WINDOWS_RULES L"WindowsCopilot", L"TurnOffWindowsCopilot", 1 },
+    { AI, WINDOWS_RULES L"WindowsAI", L"DisableAIDataAnalysis", 1 }, // Recall's snapshots
+    { AI, WINDOWS_RULES L"WindowsAI", L"AllowRecallEnablement", 0 },
+    { AI, WINDOWS_RULES L"WindowsAI", L"DisableClickToDo", 1 },
+    { AI, WINDOWS_RULES L"WindowsAI", L"DisableSettingsAgent", 1 },
+    { AI, WINDOWS_RULES L"AppPrivacy", L"LetAppsAccessSystemAIModels", 2 },
+    { AI, PAINT_RULES, L"DisableCocreator", 1 },
+    { AI, PAINT_RULES, L"DisableImageCreator", 1 },
+    { AI, PAINT_RULES, L"DisableGenerativeFill", 1 },
+    { AI, MACHINE_ROOT L"SOFTWARE\\Policies\\WindowsNotepad", L"DisableAIFeatures", 1 },
+    { AI, EDGE_RULES, L"HubsSidebarEnabled", 0 }, // with Copilot in it
+    { AI, EDGE_RULES, L"GenAILocalFoundationalModelSettings", 1 },
+    { WIDGETS, WIDGET_RULES, L"DisableWidgetsBoard", 0 }, // 0 does disable it: so says Windows' NewsAndInterests.admx, and so it does
+    { WIDGETS, WIDGET_RULES, L"DisableWidgetsOnLockScreen", 0 },
+    { SEARCH, WINDOWS_RULES L"Windows Search", L"DisableSearch", 1 },
+    { EDGE, EDGE_RULES, L"StartupBoostEnabled", 0 }, // Edge then takes its own entry out of the sign-in programs
+    { EDGE, EDGE_RULES, L"BackgroundModeEnabled", 0 },
+};
+enum { RULES = sizeof rules / sizeof *rules };
+static const struct { const char *name; int usual; } ai_services[] = { AI_SERVICES };
+enum { AIS = sizeof ai_services / sizeof *ai_services };
+
+static int ai_service(int i) { return wb_tune_service((const uint8_t *)ai_services[i].name, strlen(ai_services[i].name)); }
+
+static bool allowed(int which) {
+    if (which == WIDGETS && !number(HKEY_LOCAL_MACHINE, WIDGET_RULES, OLD_WIDGET_RULE, 1)) return false;
+    for (int i = 0; i < RULES; i++) if (rules[i].which == which && number(HKEY_LOCAL_MACHINE, rules[i].key, rules[i].name, MISSING) != rules[i].off) return true;
+    return false;
+}
+
+// 0 Copilot and other AI, 1 widgets, 2 the search window, 3 Edge in the background. 1 on, also when only a part of it is; 0 off.
+int32_t wb_tune_rule(int32_t which) {
+    for (int i = 0; which == AI && i < AIS; i++) {
+        int state = ai_service(i);
+        if (state >= 0 && (state & 7) != SERVICE_DISABLED) return 1;
+    }
+    return allowed(which);
+}
+
+typedef struct { DWORD pids[256]; int count; bool seen; } Running;
+
+static BOOL CALLBACK look(HWND h, LPARAM at) {
+    Running *r = (Running *)at;
+    DWORD pid = 0, cloaked = 0;
+    GetWindowThreadProcessId(h, &pid);
+    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    for (int i = 0; i < r->count; i++) if (r->pids[i] == pid && IsWindowVisible(h) && !cloaked) r->seen = true;
+    return !r->seen;
+}
+
+// Ends a program of this session, unless one of its windows is open.
+static void end_idle(const wchar_t *name) {
+    PROCESSENTRY32W p = { .dwSize = sizeof p };
+    Running r = { 0 };
+    DWORD own = 0, its;
+    HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (all == INVALID_HANDLE_VALUE) return;
+    ProcessIdToSessionId(GetCurrentProcessId(), &own);
+    for (BOOL more = Process32FirstW(all, &p); more && r.count < 256; more = Process32NextW(all, &p))
+        if (!_wcsicmp(p.szExeFile, name) && ProcessIdToSessionId(p.th32ProcessID, &its) && its == own) r.pids[r.count++] = p.th32ProcessID;
+    CloseHandle(all);
+    if (r.count) EnumWindows(look, (LPARAM)&r);
+    for (int i = 0; i < r.count && !r.seen; i++) {
+        HANDLE one = OpenProcess(PROCESS_TERMINATE, FALSE, r.pids[i]);
+        if (!one) continue;
+        TerminateProcess(one, 0);
+        CloseHandle(one);
+    }
+}
+
+// Returns 0 done, 1 only for an administrator, 2 failed.
+int32_t wb_tune_rule_set(int32_t which, bool on) {
+    static const struct { int which; const wchar_t *name; } idle[] = {
+        { AI, L"Copilot.exe" }, { WIDGETS, L"Widgets.exe" }, { WIDGETS, L"WidgetService.exe" }, { WIDGETS, L"WidgetBoard.exe" },
+        { SEARCH, L"SearchHost.exe" }, { EDGE, L"msedge.exe" },
+    };
+    wchar_t mark[16];
+    if (!as_admin(nullptr)) return 1;
+    swprintf(mark, 16, L"Rule%d", (int)which);
+    bool noted = number(HKEY_LOCAL_MACHINE, KEPT, mark, 0);
+    // First, so that there is a way back when a rule cannot be written.
+    int code = on ? 0 : answer(put(HKEY_LOCAL_MACHINE, KEPT, mark, 1));
+    if (code) return code;
+    if (which == WIDGETS) { if (on) drop(WIDGET_RULES, OLD_WIDGET_RULE); else put(HKEY_LOCAL_MACHINE, WIDGET_RULES, OLD_WIDGET_RULE, 0); }
+    for (int i = 0; i < RULES; i++) {
+        if (rules[i].which != which) continue;
+        const wchar_t *key = rules[i].key, *name = rules[i].name;
+        DWORD now = number(HKEY_LOCAL_MACHINE, key, name, MISSING), was = number(HKEY_LOCAL_MACHINE, KEPT, name, MISSING);
+        if (on) {
+            if (!noted) continue;
+            code = answer(was == MISSING ? drop(key, name) : put(HKEY_LOCAL_MACHINE, key, name, was));
+            if (!code) drop(KEPT, name);
+        } else if (now != rules[i].off || !noted) { // what Hall itself has switched off already keeps its note
+            code = answer(now == MISSING ? drop(KEPT, name) : put(HKEY_LOCAL_MACHINE, KEPT, name, now));
+            if (!code) code = answer(put(HKEY_LOCAL_MACHINE, key, name, rules[i].off));
+        }
+        if (code) return code;
+    }
+    if (on) drop(KEPT, mark);
+    // All of it was off before Hall: on then means without rules.
+    if (on && !allowed(which)) for (int i = 0; i < RULES; i++) if (rules[i].which == which) drop(rules[i].key, rules[i].name);
+    for (int i = 0; which == AI && i < AIS; i++) {
+        int state = ai_service(i);
+        if (state < 0 || ((state & 7) != SERVICE_DISABLED) == on) continue;
+        int got = wb_tune_service_set((const uint8_t *)ai_services[i].name, strlen(ai_services[i].name), on, ai_services[i].usual);
+        if (got) code = got;
+    }
+    for (size_t i = 0; END_IDLE && !on && i < sizeof idle / sizeof *idle; i++) if (idle[i].which == which) end_idle(idle[i].name);
+    return code ? code : wb_tune_rule(which) == on ? 0 : 2;
 }
 
 // ---------------------------------------------------------------- the window
