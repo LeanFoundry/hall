@@ -56,10 +56,13 @@ int main(int argc, char **) {
     int one_core = 1000 / cpus;
     check(p->cpu > one_core / 2 && p->cpu <= one_core + one_core / 4, "a busy loop uses one processor");
     check(p->parent == (int)GetCurrentProcessId(), "its parent");
-    Texts *t = &shown->texts[p - shown->procs];
+    Texts *t = shown->texts[p - shown->procs];
     check(!_wcsicmp(t->path, self), "its path, which Windows gives by device");
     check(!wcscmp(t->command, line), "its command line");
     check(t->user[0], "its user");
+    ProcInfo *me = read_one(GetCurrentProcessId());
+    check(me && !wcscmp(shown->texts[me - shown->procs]->user, t->user), "the same user as this one's");
+    check(me && !_wcsicmp(shown->texts[me - shown->procs]->path, self) && !wcscmp(shown->texts[me - shown->procs]->name, t->name), "a file that runs twice has one name");
     check(shown->devices >= 3 && shown->cores == cpus, "devices and processors");
 
     int pid = (int)child.dwProcessId;

@@ -29,14 +29,14 @@ typedef struct { int64_t started, memory, io; int32_t pid, parent, cpu, gpu, thr
 // `load` is tenths of a percent, except for networks: there `n` counts alone. The meaning of `n` is in bar/tasks.blood.
 typedef struct { int64_t n[6]; int32_t kind, load; } DeviceInfo;
 
-typedef struct { wchar_t file[64], name[160], path[MAX_PATH], command[1024], user[64]; } Texts;
-typedef struct Known { struct Known *next; int pid; int64_t started, time, bytes; bool seen; Texts texts; } Known;
+typedef struct { LONG held; wchar_t file[64], name[160], path[MAX_PATH], user[64], command[]; } Texts; // shared by the readings, so never changed
+typedef struct Known { struct Known *next; int pid; int64_t started, time, bytes; bool seen; Texts *texts; } Known;
 typedef struct { wchar_t name[128], about[160]; } DeviceTexts;
 
 typedef struct {
     int count, devices, cores;
     ProcInfo *procs;
-    Texts *texts;
+    Texts **texts;
     DeviceInfo device[MAX_DEVICES];
     DeviceTexts device_texts[MAX_DEVICES];
     int64_t core[MAX_CORES];
@@ -105,33 +105,72 @@ static void path_of(int pid, wchar_t *out) {
 
 static void one_line(wchar_t *t) { for (; *t; t++) if (*t < 32) *t = L' '; }
 
-static void read_texts(const RawProcess *p, Texts *t) {
+static void let_go(Texts *t) { if (!InterlockedDecrement(&t->held)) free(t); }
+
+static Texts *texts_make(const Texts *from, const wchar_t *command) {
+    size_t size = (wcslen(command) + 1) * sizeof *command;
+    Texts *t = malloc(sizeof *t + size);
+    if (!t) ExitProcess(3);
+    *t = *from;
+    t->held = 1;
+    memcpy(t->command, command, size);
+    return t;
+}
+
+// The name that a program file has in itself. Most files run more than once, and reading one takes 0.1 ms.
+static const wchar_t *described(const wchar_t *path) {
+    static struct Described { struct Described *next; wchar_t name[160], path[]; } *all;
+    for (struct Described *d = all; d; d = d->next) if (!wcscmp(d->path, path)) return d->name;
+    struct Described *d = calloc(1, sizeof *d + (wcslen(path) + 1) * sizeof *path);
+    if (!d) ExitProcess(3);
+    wcscpy(d->path, path);
+    describe(path, d->name, 160);
+    d->next = all;
+    all = d;
+    return d->name;
+}
+
+// Windows asks another process for the name of a user, so each is asked for once.
+static const wchar_t *user_name(PSID id) {
+    static struct { BYTE id[SECURITY_MAX_SID_SIZE]; wchar_t name[64]; } users[32];
+    static int count;
+    for (int i = 0; i < count; i++) if (EqualSid(users[i].id, id)) return users[i].name;
+    int i = count < 32 ? count++ : 31;
+    DWORD name = 64, domain = 64;
+    wchar_t ignored[64];
+    SID_NAME_USE use;
+    CopySid(sizeof users[i].id, users[i].id, id);
+    if (!LookupAccountSidW(nullptr, id, users[i].name, &name, ignored, &domain, &use)) users[i].name[0] = 0;
+    return users[i].name;
+}
+
+static Texts *read_texts(const RawProcess *p) {
     int pid = (int)(intptr_t)p->pid, n = p->name.Length / 2;
-    wchar_t image[64] = L"";
+    Texts made = { 0 }, *t = &made;
+    wchar_t image[64] = L"", command[1024] = L"";
     if (n > 63) n = 63;
     wmemcpy(image, p->name.Buffer ? p->name.Buffer : L"", p->name.Buffer ? (size_t)n : 0);
     lstrcpynW(t->file, image, 64);
     path_of(pid, t->path);
-    if (t->path[0]) describe(t->path, t->name, 160);
+    if (t->path[0]) lstrcpynW(t->name, described(t->path), 160);
     else lstrcpynW(t->name, image, 160);
     one_line(t->name);
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid), token;
-    if (!h) return;
+    if (!h) return texts_make(t, command);
     static _Alignas(8) BYTE buffer[70000];
     if (NT_SUCCESS(NtQueryInformationProcess(h, (PROCESSINFOCLASS)60, buffer, sizeof buffer, nullptr))) {
         UNICODE_STRING *line = (UNICODE_STRING *)buffer;
         int chars = line->Length / 2 < 1023 ? line->Length / 2 : 1023;
-        if (line->Buffer) wmemcpy(t->command, line->Buffer, (size_t)chars);
-        one_line(t->command);
+        if (line->Buffer) wmemcpy(command, line->Buffer, (size_t)chars);
+        one_line(command);
     }
     if (OpenProcessToken(h, TOKEN_QUERY, &token)) {
-        DWORD size = 0, name = 64, domain = 64;
-        wchar_t ignored[64];
-        SID_NAME_USE use;
-        if (GetTokenInformation(token, TokenUser, buffer, sizeof buffer, &size)) LookupAccountSidW(nullptr, ((TOKEN_USER *)buffer)->User.Sid, t->user, &name, ignored, &domain, &use);
+        DWORD size = 0;
+        if (GetTokenInformation(token, TokenUser, buffer, sizeof buffer, &size)) wcscpy(t->user, user_name(((TOKEN_USER *)buffer)->User.Sid));
         CloseHandle(token);
     }
     CloseHandle(h);
+    return texts_make(t, command);
 }
 
 static Known *know(const RawProcess *p) {
@@ -140,7 +179,7 @@ static Known *know(const RawProcess *p) {
     Known *k = calloc(1, sizeof *k);
     if (!k) ExitProcess(3);
     *k = (Known){ .next = known, .pid = pid, .started = p->created.QuadPart, .time = -1 };
-    read_texts(p, &k->texts);
+    k->texts = read_texts(p);
     return known = k;
 }
 
@@ -194,28 +233,35 @@ static ENUM_SERVICE_STATUS_PROCESSW *list_services(DWORD *count) {
 }
 
 // "Service Host: Windows Update" says more than the thirtieth "Host Process for Windows Services".
-static void name_host(int pid, Texts *t) {
+static void name_host(int pid, Known *k) {
     int more = -1;
     const wchar_t *first = nullptr;
     for (DWORD i = 0; i < service_count; i++) if ((int)services[i].ServiceStatusProcess.dwProcessId == pid) {
         if (!first) first = services[i].lpDisplayName;
         more++;
     }
-    if (first && more) swprintf(t->name, 160, L"Service Host: %.100ls (+%d)", first, more);
-    else if (first) swprintf(t->name, 160, L"Service Host: %.120ls", first);
+    if (!first) return;
+    wchar_t name[160];
+    if (more) swprintf(name, 160, L"Service Host: %.100ls (+%d)", first, more);
+    else swprintf(name, 160, L"Service Host: %.120ls", first);
+    if (!wcscmp(name, k->texts->name)) return;
+    Texts *old = k->texts;
+    k->texts = texts_make(old, old->command);
+    wcscpy(k->texts->name, name);
+    let_go(old);
 }
 
 static void read_processes(Reading *r, int *busy, int64_t totals[3]) {
-    static BYTE *buffer;
-    static ULONG room = 1 << 20;
+    BYTE *buffer = nullptr;
+    static ULONG room = 512 << 10;
     ULONG need = 0;
     NTSTATUS status;
     while (!buffer || (status = NtQuerySystemInformation(SystemProcessInformation, buffer, room, &need)) == (NTSTATUS)0xC0000004) {
-        if (buffer) room = need + (256 << 10);
+        if (buffer) room = need + (64 << 10);
         buffer = realloc(buffer, room);
         if (!buffer) ExitProcess(3);
     }
-    if (!NT_SUCCESS(status)) return;
+    if (!NT_SUCCESS(status)) { free(buffer); return; }
     int64_t now = ticks(), passed = now - last_time;
     bool first = !last_time;
     last_time = now;
@@ -242,7 +288,7 @@ static void read_processes(Reading *r, int *busy, int64_t totals[3]) {
             Known *k = know(p);
             ProcInfo *o = &r->procs[r->count];
             k->seen = true;
-            if (!_wcsicmp(k->texts.file, L"svchost.exe")) name_host(pid, &k->texts);
+            if (!_wcsicmp(k->texts->file, L"svchost.exe")) name_host(pid, k);
             *o = (ProcInfo){ .started = k->started, .memory = p->private_set.QuadPart, .pid = pid, .parent = (int)(intptr_t)p->parent, .threads = (int)p->threads, .handles = (int)p->handles };
             if (k->time >= 0) {
                 o->cpu = (int)((time - k->time) * 1000 / (passed * cpus));
@@ -254,8 +300,9 @@ static void read_processes(Reading *r, int *busy, int64_t totals[3]) {
             bool still = p->threads > 0;
             for (ULONG i = 0; i < p->threads && still; i++) still = t[i].state == 5 && t[i].reason == 5;
             if (still) o->flags |= SUSPENDED;
-            if (!k->texts.path[0] || (!_wcsnicmp(k->texts.path, windows, length) && k->texts.path[length] == L'\\')) o->flags |= OF_WINDOWS;
+            if (!k->texts->path[0] || (!_wcsnicmp(k->texts->path, windows, length) && k->texts->path[length] == L'\\')) o->flags |= OF_WINDOWS;
             for (int i = 0; i < windowed_count; i++) if ((int)windowed[i] == pid) o->flags |= WINDOWED;
+            InterlockedIncrement(&k->texts->held);
             r->texts[r->count++] = k->texts;
             totals[0]++;
             totals[1] += p->threads;
@@ -263,10 +310,11 @@ static void read_processes(Reading *r, int *busy, int64_t totals[3]) {
         }
         if (!p->next) break;
     }
+    free(buffer);
     for (Known **at = &known; *at;) {
         Known *k = *at;
         if (k->seen) at = &k->next;
-        else { *at = k->next; free(k); }
+        else { *at = k->next; let_go(k->texts); free(k); }
     }
 }
 
@@ -465,6 +513,7 @@ static void read_gpus(Reading *r) {
 
 static void drop(Reading *r) {
     if (!r) return;
+    for (int i = 0; i < r->count; i++) let_go(r->texts[i]);
     free(r->procs);
     free(r->texts);
     free(r);
@@ -474,7 +523,6 @@ static DWORD WINAPI read_always(void *) {
     SYSTEM_INFO system;
     GetNativeSystemInfo(&system);
     cpus = (int)system.dwNumberOfProcessors;
-    find_adapters();
     for (unsigned round = 0;; round++) {
         Reading *r = calloc(1, sizeof *r);
         int64_t totals[3] = { 0 }, before = last_time;
@@ -482,8 +530,8 @@ static DWORD WINAPI read_always(void *) {
         if (!r) ExitProcess(3);
         if (round % 10 == 0) { free(services); services = list_services(&service_count); }
         read_processes(r, &busy, totals);
-        // The first list appears without waiting for the counters, which need a second reading anyway.
-        if (round == 1) open_counters();
+        // The first list appears without waiting for the graphics cards and the counters, which need a second reading anyway.
+        if (round == 1) { find_adapters(); open_counters(); }
         else if (round && query) PdhCollectQueryData(query);
         read_cores(r);
         read_cpu(r, busy, totals);
@@ -492,7 +540,7 @@ static DWORD WINAPI read_always(void *) {
         read_networks(r, last_time > before ? last_time - before : 1);
         read_gpus(r);
         drop(atomic_exchange(&waiting, r));
-        PostMessageW(window, READY, 0, 0);
+        if (window) PostMessageW(window, READY, 0, 0); // without one, see wb_tasks_start
         Sleep(round ? 1000 : 300);
     }
 }
@@ -525,12 +573,12 @@ size_t wb_tasks_text(int32_t i, int32_t what, uint8_t *out, size_t cap) {
     if (what == 7) { GetWindowTextW(fields[0], t, 200); return narrow(t, out, cap); }
     if (what == 5) return narrow(shown->device_texts[i].name, out, cap);
     if (what == 6) return narrow(shown->device_texts[i].about, out, cap);
-    const Texts *p = &shown->texts[i];
+    const Texts *p = shown->texts[i];
     if (!what) { lstrcpynW(t, p->file, 64); CharLowerW(t); return narrow(t, out, cap); }
     return narrow(what == 1 ? p->name : what == 2 ? p->path : what == 3 ? p->command : p->user, out, cap);
 }
 
-int64_t wb_tasks_icon(int32_t i, int32_t size) { return (int64_t)(intptr_t)app_icon(shown->texts[i].path, shown->texts[i].path, size); }
+int64_t wb_tasks_icon(int32_t i, int32_t size) { return (int64_t)(intptr_t)app_icon(shown->texts[i]->path, shown->texts[i]->path, size); }
 
 // ---------------------------------------------------------------- acting on a process
 
@@ -596,7 +644,7 @@ static const Source sources[] = {
     { HKEY_LOCAL_MACHINE, L"Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run", APPROVED L"Run32" },
     { HKEY_CURRENT_USER, nullptr, APPROVED L"StartupFolder" }, { HKEY_LOCAL_MACHINE, nullptr, APPROVED L"StartupFolder" },
 };
-static struct { int source; bool on; wchar_t name[MAX_PATH], command[1024]; } startups[128];
+static struct { int source; bool on; wchar_t name[MAX_PATH], command[1024]; } *startups; // 128 of them
 static int startup_count;
 
 static void add_startup(int source, const wchar_t *name, const wchar_t *command) {
@@ -614,6 +662,8 @@ static void add_startup(int source, const wchar_t *name, const wchar_t *command)
 
 int32_t wb_tasks_startups(void) {
     startup_count = 0;
+    if (!startups) startups = calloc(128, sizeof *startups);
+    if (!startups) ExitProcess(3);
     for (int s = 0; s < 3; s++) {
         HKEY key;
         if (RegOpenKeyExW(sources[s].root, sources[s].run, 0, KEY_READ, &key)) continue;
@@ -770,10 +820,11 @@ bool wb_tasks_start(const BarInfo *at, bool again) {
         SetForegroundWindow(open);
         return false;
     }
+    CloseHandle(CreateThread(nullptr, 0, read_always, nullptr, 0, nullptr)); // reads while the window is made
     dark_menus();
     frame_make(&(Frame){ TASKS_CLASS, L"WinBlood.Tasks", SIID_APPLICATION, 1000, 740, 460, 320, before, message, field_message }, at);
     SendMessageW(fields[0], EM_SETCUEBANNER, TRUE, (LPARAM)L"Filter");
-    CloseHandle(CreateThread(nullptr, 0, read_always, nullptr, 0, nullptr));
+    if (atomic_load(&waiting)) PostMessageW(window, READY, 0, 0);
     return true;
 }
 
