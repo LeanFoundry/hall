@@ -56,6 +56,7 @@ fn draw_bar(s: State, surface: i32) needs { Host } {
             .Network => symbol(surface, slot.x, 0, slot.width, m.height, m.font + 1, c.text, core.status.network_glyph(s.status.network.to_i64()))
             .Volume => symbol(surface, slot.x, 0, slot.width, m.height, m.font + 1, c.text, core.status.volume_glyph(s.status.volume.to_i64(), s.status.muted != 0))
             .Battery => symbol(surface, slot.x, 0, slot.width, m.height, m.font + 1, c.text, core.status.battery_glyph(s.status.battery.to_i64(), s.status.charging != 0))
+            .Power => symbol(surface, slot.x, 0, slot.width, m.height, m.font + 1, c.text, 0xE7E8)
             .Clock => {
                 let lines = clock_lines(s, m.one_line)
                 let line = m.font + m.font / 4

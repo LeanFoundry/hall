@@ -8,6 +8,8 @@
 // Every bar, the preview too.
 void wb_settings_changed(void) {
     for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"HallListener", nullptr));) PostMessageW(h, settings_message(), 0, 0);
+    HWND search = FindWindowW(L"HallSearch", nullptr);
+    if (search) PostMessageW(search, settings_message(), 0, 0);
 }
 
 // What a program calls itself.
@@ -38,7 +40,7 @@ bool wb_settings_start(const BarInfo *at) {
         SetForegroundWindow(open);
         return false;
     }
-    frame_make(&(Frame){ SETTINGS_CLASS, L"Hall.Settings", SIID_SETTINGS, 860, 540, 400, 320, before, message, field_message }, at);
+    frame_make(&(Frame){ SETTINGS_CLASS, L"Hall.Settings", SIID_SETTINGS, 860, 600, 400, 320, before, message, field_message }, at);
     return true;
 }
 

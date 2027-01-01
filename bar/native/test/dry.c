@@ -17,7 +17,8 @@ int32_t __wrap_wb_menu(int32_t, int32_t, const uint8_t *text, size_t n) {
     const char *pick = getenv("DRY_PICK");
     return pick ? atoi(pick) : -1;
 }
-void __wrap_wb_search(bool show) { say("search", show, 0); }
+void __wrap_wb_search(int32_t what) { say("search", what, 0); }
+void __wrap_wb_power(int32_t what) { say("power", what, 0); }
 void __wrap_wb_search_quit(void) { say("search_quit", 0, 0); }
 void __wrap_wb_open(const uint8_t *target, size_t n, int32_t how) { fprintf(stderr, "open %d %.*s\n", how, (int)n, target); fflush(stderr); }
 void __wrap_wb_copy(const uint8_t *text, size_t n) { fprintf(stderr, "copy %.*s\n", (int)n, text); fflush(stderr); }
@@ -46,6 +47,7 @@ BOOL dry_broadcast(HWND, UINT, WPARAM, LPARAM) { say("broadcast", 0, 0); return 
 BOOL dry_front(HWND) { return TRUE; }
 HWND dry_focus(HWND) { return nullptr; }
 BOOL dry_hotkey(HWND, int, UINT, UINT) { return TRUE; }
+HHOOK dry_hook(int, HOOKPROC, HINSTANCE, DWORD) { say("hook", 0, 0); return nullptr; }
 // The file manager shows behind everything else and leaves the keyboard alone.
 static LRESULT CALLBACK stay_back(int what, WPARAM wp, LPARAM lp) {
     return what == HCBT_ACTIVATE || what == HCBT_SETFOCUS ? 1 : CallNextHookEx(nullptr, what, wp, lp);
@@ -57,5 +59,5 @@ BOOL dry_show(HWND h, int how) {
 }
 HWND dry_foreground(void) { return nullptr; }
 // The renamed functions are still declared as imports from a DLL.
-void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_dry_front = dry_front, *__imp_dry_focus = dry_focus, *__imp_dry_hotkey = dry_hotkey,
+void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_dry_front = dry_front, *__imp_dry_focus = dry_focus, *__imp_dry_hotkey = dry_hotkey, *__imp_dry_hook = dry_hook,
      *__imp_dry_show = dry_show, *__imp_dry_foreground = dry_foreground;

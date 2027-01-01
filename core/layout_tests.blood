@@ -1,11 +1,11 @@
 namespace core.layout
 
 fn sample(width: i64, apps: u64) -> Vec<Slot> {
-    place(width, core.metrics.of(24, 100), Content { apps, tray: 3, chevron: true, network: true, volume: true, battery: false, clock_width: 110 })
+    place(width, core.metrics.of(24, 100), Content { apps, tray: 3, chevron: true, network: true, volume: true, battery: false, clock_width: 110, power: false })
 }
 
 test "items that are switched off leave no gap" {
-    let slots = place(1366, core.metrics.of(24, 100), Content { apps: 0, tray: 1, chevron: false, network: false, volume: true, battery: false, clock_width: 0 })
+    let slots = place(1366, core.metrics.of(24, 100), Content { apps: 0, tray: 1, chevron: false, network: false, volume: true, battery: false, clock_width: 0, power: false })
     assert slots.len() == 3
     assert find(slots, .Network) is .None
     assert find(slots, .Clock) is .None
@@ -47,4 +47,12 @@ test "many windows narrow the buttons first" {
     }
     assert last.width < 30
     assert last.width >= 20
+}
+
+test "the power button is at the right edge, after the clock" {
+    let slots = place(1366, core.metrics.of(24, 100), Content { apps: 2, tray: 1, chevron: false, network: true, volume: false, battery: false, clock_width: 110, power: true })
+    let last = slots[slots.len() - 1]
+    assert last.part == .Power
+    assert slots[slots.len() - 2].part == .Clock
+    assert hit(slots, 1365) == .Some(last)
 }

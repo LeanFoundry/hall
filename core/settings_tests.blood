@@ -40,7 +40,7 @@ test "two columns in a wide window, one in a narrow one" {
     assert tray.x + tray.width < item.x
     let narrow = layout(500, 600, 100, 5, 6, 0)
     let below = must(narrow.boxes, .Program(0))
-    let above = must(narrow.boxes, .Folders)
+    let above = must(narrow.boxes, .WinKey)
     assert below.x == above.x
     assert below.y > above.y + above.height
 }

@@ -93,6 +93,8 @@ fn change_option(mut s: Options, part: core.settings.Part) needs { Host, std.sys
         let config = read_config()
         match part {
             .Height(i) => { config.height = HEIGHTS[i] }
+            .Item(4) => { config.power = !config.power }
+            .WinKey => { config.winkey = !config.winkey }
             .Item(i) => { config.hide = core.config.switched(config.hide, core.config.ITEMS[i], !config.hide.contains(core.config.ITEMS[i])) }
             .Program(i) => { config.tray = core.config.switched(config.tray, s.programs[i].exe, !config.tray.contains(s.programs[i].exe)) }
             _ => return
@@ -152,6 +154,7 @@ fn on_options(mut s: Options, ev: Event) needs { Host, std.sys.Env, std.sys.Fs }
             .Program(_) => change_option(mut s, part)
             .Starts => change_option(mut s, part)
             .Folders => change_option(mut s, part)
+            .WinKey => change_option(mut s, part)
             _ => {}
         }
     } else if ev.kind == EV_WHEEL {
@@ -205,8 +208,8 @@ fn draw_options(s: Options) needs { Host } {
     if s.width == 0 { return }
     let c = colors(s.theme)
     let titles: Vec<str> = ["Tray icons on the bar", "Items on the bar", "Bar"]
-    let items: Vec<str> = ["Network", "Volume", "Battery", "Date and time"]
-    let glyphs: [i64; 4] = [0xE701, 0xE767, 0xE83F, 0xE823]
+    let items: Vec<str> = ["Network", "Volume", "Battery", "Date and time", "Power button"]
+    let glyphs: [i64; 5] = [0xE701, 0xE767, 0xE83F, 0xE823, 0xE7E8]
     Host.panel_size(s.width.to_i32(), s.height.to_i32())
     fill(PANEL, 0, 0, s.width, s.height, 0, c.back)
     let title = dp(s, core.settings.TITLE)
@@ -229,15 +232,19 @@ fn draw_options(s: Options) needs { Host } {
             .Item(i) => {
                 let note = if i == 2 && !s.battery { "This PC has none" } else { "" }
                 symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, glyphs[i])
-                option_row(s, c, b, items[i], note, !s.config.hide.contains(core.config.ITEMS[i]))
+                option_row(s, c, b, items[i], note, if i == 4 { s.config.power } else { !s.config.hide.contains(core.config.ITEMS[i]) })
             }
             .Starts => {
-                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE7E8)
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE768)
                 option_row(s, c, b, "Start when I sign in", "", s.starts)
             }
             .Folders => {
                 symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE8B7)
                 option_row(s, c, b, "Open folders with Hall", "", s.folders)
+            }
+            .WinKey => {
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE765)
+                option_row(s, c, b, "Windows key opens Hall's Start", "", s.config.winkey)
             }
             .Program(i) => {
                 let p = s.programs[i]

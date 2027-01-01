@@ -18,7 +18,7 @@ pub const EV_RIGHT: i32 = 9
 pub const EV_MIDDLE: i32 = 10
 pub const EV_WHEEL: i32 = 11
 pub const EV_FLASH: i32 = 12
-/// From the search window: open it (data 1: from the menu), text changed, key x with data Ctrl 1 + Shift 2, focus lost, apps listed.
+/// From the search window: open or close it (data 1: only open it, 2: as Start), text changed, key x with data Ctrl 1 + Shift 2, focus lost, apps listed.
 pub const EV_HOTKEY: i32 = 13
 pub const EV_TEXT: i32 = 14
 pub const EV_KEY: i32 = 15
@@ -31,7 +31,7 @@ pub const EV_SIZE: i32 = 19
 pub const EV_ENTER: i32 = 20
 pub const EV_PICK: i32 = 21
 pub const EV_GO: i32 = 22
-/// From the settings window: read `bar.txt` again.
+/// From the settings window, to the bar and the search window: read `bar.txt` again.
 pub const EV_CONFIG: i32 = 23
 
 @repr(C) @derive(Copy)
@@ -93,12 +93,16 @@ pub extern service Host {
     fn set_volume(percent: i32) = "wb_set_volume"
     fn toggle_mute() = "wb_toggle_mute"
     fn win_key(key: i32) = "wb_win_key"
+    fn power(what: i32) = "wb_power"
+    fn can_sleep() -> bool = "wb_can_sleep"
     fn autostart(want: i32) -> bool = "wb_autostart"
     fn folders(want: i32) -> bool = "wb_folders"
 
-    fn search(show: bool) = "wb_search"
+    fn search(what: i32) = "wb_search"
     fn search_quit() = "wb_search_quit"
     fn search_start(icons: i32) -> bool = "wb_search_start"
+    fn search_keys(on: bool) = "wb_search_keys"
+    fn user(mut out: [u8]) -> u64 = "wb_user"
     fn search_place(mut out: BarInfo) = "wb_search_place"
     fn search_field(x: i32, y: i32, w: i32, h: i32, size: i32, color: u32, back: u32) = "wb_search_field"
     fn search_focus() = "wb_search_focus"

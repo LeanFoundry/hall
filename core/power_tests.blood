@@ -1,0 +1,38 @@
+namespace core.power
+
+fn only(query: str, sleeps: bool) -> Option<Found> {
+    let found = find(query, sleeps)
+    if found.len() != 1 { return .None }
+    .Some(found[0])
+}
+
+test "the words of a power action find it" {
+    assert only("Shut  Down", true) == .Some(Found { what: SHUT_DOWN, whole: true })
+    assert only("shutdown", true) == .Some(Found { what: SHUT_DOWN, whole: true })
+    assert only("reboot", true) == .Some(Found { what: RESTART, whole: true })
+    assert only("log off", true) == .Some(Found { what: SIGN_OUT, whole: true })
+    assert only("rest", true) == .Some(Found { what: RESTART, whole: false })
+}
+
+test "short or other words find none" {
+    assert find("", true).len() == 0
+    assert find("sh", true).len() == 0
+    assert find("down", true).len() == 0
+    assert find("clock", true).len() == 0
+    assert find("sleeping", true).len() == 0
+}
+
+test "sleep is offered only where the PC can" {
+    assert choices(true).len() == 4
+    assert choices(false).len() == 3
+    assert !choices(false).contains(SLEEP)
+    assert only("sleep", true) == .Some(Found { what: SLEEP, whole: true })
+    assert find("sleep", false).len() == 0
+}
+
+test "Enter never takes an action that is only begun, unless it is all there is" {
+    assert chosen(find("rest", false), 5) == 1
+    assert chosen(find("rest", false), 1) == 0
+    assert chosen(find("restart", false), 5) == 0
+    assert chosen(find("paint", false), 5) == 0
+}

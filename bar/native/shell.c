@@ -7,6 +7,7 @@
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <shellapi.h>
+#include <powrprof.h>
 
 // ---------------------------------------------------------------- Explorer's taskbar
 
@@ -157,9 +158,60 @@ void wb_win_key(int32_t key) {
         if (!keys[i]) continue;
         in[n].type = INPUT_KEYBOARD;
         in[n].ki.wVk = keys[i];
+        in[n].ki.dwExtraInfo = OURS;
         in[n++].ki.dwFlags = i >= 2 ? KEYEVENTF_KEYUP : 0;
     }
     SendInput((UINT)n, in, sizeof *in);
+}
+
+// ---------------------------------------------------------------- power
+
+// AoAc in Microsoft's header; the one of MinGW has no name for it yet.
+static bool modern(const SYSTEM_POWER_CAPABILITIES *c) { return c->spare2[2]; }
+
+bool wb_can_sleep(void) {
+    SYSTEM_POWER_CAPABILITIES c = { 0 };
+    return GetPwrCapabilities(&c) && (c.SystemS1 || c.SystemS2 || c.SystemS3 || modern(&c));
+}
+
+// Windows' own Shut down keeps its core for a faster start when this is switched on.
+static bool fast_startup(void) {
+    SYSTEM_POWER_CAPABILITIES c = { 0 };
+    DWORD on = 0, size = sizeof on;
+    RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power", L"HiberbootEnabled", RRF_RT_REG_DWORD, nullptr, &on, &size);
+    return on == 1 && GetPwrCapabilities(&c) && c.SystemS4 && c.HiberFilePresent;
+}
+
+static void allow_shutdown(void) {
+    HANDLE token;
+    TOKEN_PRIVILEGES p = { .PrivilegeCount = 1, .Privileges[0].Attributes = SE_PRIVILEGE_ENABLED };
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) return;
+    LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &p.Privileges[0].Luid);
+    AdjustTokenPrivileges(token, FALSE, &p, 0, nullptr, nullptr);
+    CloseHandle(token);
+}
+
+// `what`: 0 lock, 1 sleep, 2 restart, 3 shut down, 4 sign out. Programs with unsaved work can still hold Windows back.
+void wb_power(int32_t what) {
+    SYSTEM_POWER_CAPABILITIES c = { 0 };
+    const DWORD reason = SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
+    BOOL done = FALSE;
+    allow_shutdown();
+    switch (what) {
+    case 0: done = LockWorkStation(); break;
+    case 1:
+        // A PC with Modern Standby would hibernate on SetSuspendState; it sleeps when the screen goes off.
+        if (GetPwrCapabilities(&c) && modern(&c)) done = PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+        else done = SetSuspendState(FALSE, FALSE, FALSE);
+        break;
+    case 2: done = ExitWindowsEx(EWX_REBOOT, reason); break;
+    case 3: done = ExitWindowsEx(EWX_POWEROFF | (fast_startup() ? EWX_SHUTDOWN | EWX_HYBRID_SHUTDOWN : 0), reason); break;
+    case 4: done = ExitWindowsEx(EWX_LOGOFF, reason); break;
+    }
+    if (done) return;
+    wchar_t why[512] = L"Windows refused.";
+    FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, GetLastError(), 0, why, 512, nullptr);
+    MessageBoxW(nullptr, why, L"Hall", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
 }
 
 // ---------------------------------------------------------------- system state

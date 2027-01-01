@@ -1,6 +1,6 @@
 # Hall
 
-Light everyday tools for Windows 11: taskbar, search, file manager, Task Manager, disk map and photo viewer. All in one program of about 0.9 MB, written in [Blood](https://github.com/anomalyco/blood) with a thin C layer for the Windows calls.
+Light everyday tools for Windows 11: taskbar, Start menu, search, file manager, Task Manager, disk map and photo viewer. All in one program of about 1 MB, written in [Blood](https://github.com/anomalyco/blood) with a thin C layer for the Windows calls.
 
 Pictures, and an honest comparison with Windows and WinRust: [leanfoundry.github.io/hall](https://leanfoundry.github.io/hall/)
 
@@ -46,6 +46,7 @@ Last, delete the folder with the program.
 | `hall` | Preview above the taskbar in use. Changes nothing else. |
 | `hall --live` | Takes the place of the Windows taskbar. A guard process puts it back when the bar ends. |
 | `hall --search show` | Opens the search window. The bar starts it in the background. |
+| `hall --search start` | Opens the Start menu, or closes it. |
 | `hall --files [FOLDER]` | Opens the file manager. |
 | `hall --tasks` | Opens the Task Manager, which is in the Start menu and the bar's menu too. |
 | `hall --disk [X:]` | Shows what takes the room on a drive. In the Start menu and the bar's menu too. |
@@ -55,7 +56,16 @@ Last, delete the folder with the program.
 
 ## Bar and settings
 
-Right-click an empty part of the bar for the settings and Quit. The settings window chooses the tray icons and the items (network, volume, battery, clock) on the bar, its height (24 to 56 px), starting at sign-in and opening folders; the bar follows at once. `%APPDATA%\Hall\bar.txt` keeps the choices, `tray.txt` the programs that have shown a tray icon.
+Right-click an empty part of the bar for the settings and Quit. The settings window chooses the tray icons and the items (network, volume, battery, clock, power button) on the bar, its height (24 to 56 px), starting at sign-in, opening folders and the Windows key; the bar follows at once. `%APPDATA%\Hall\bar.txt` keeps the choices, `tray.txt` the programs that have shown a tray icon.
+
+## Start
+
+The Windows key opens it, and so does the logo on the bar. Pinned apps are at the left, every app by letter at the right, your name and the power button at the foot. Typing searches at once, as in the search window; "shut down", "restart", "lock" and "sign out" are found too.
+
+- Right-click an app to pin or unpin it, run it as administrator, show its file or uninstall it. Drag a pin to move it. `%APPDATA%\Hall\start.txt` keeps the pins.
+- The arrow keys and Tab move, Enter opens, Esc closes.
+- Win+E, Win+L and the other shortcuts stay as they are. While a program that runs as administrator is in front, Windows hides the key from Hall and opens its own Start.
+- Switch off **Windows key opens Hall's Start** in the settings to give the key back. If Hall ends, Windows has it back at once.
 
 ## Search
 

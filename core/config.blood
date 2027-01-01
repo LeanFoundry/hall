@@ -10,6 +10,9 @@ pub struct Config {
     pub tray: Vec<str>
     /// The bar's own items that are not shown, by their names in `ITEMS`.
     pub hide: Vec<str>
+    /// The power button on the bar, and the Windows key for Hall's Start menu.
+    pub power: bool
+    pub winkey: bool
 }
 
 pub const ITEMS: [str; 4] = ["network", "volume", "battery", "clock"]
@@ -23,7 +26,7 @@ pub fn switched(list: Vec<str>, name: str, on: bool) -> Vec<str> {
 }
 
 pub fn parse(text: str) -> Config {
-    let c = Config { height: core.metrics.DEFAULT_HEIGHT, pins: [], tray: [], hide: [] }
+    let c = Config { height: core.metrics.DEFAULT_HEIGHT, pins: [], tray: [], hide: [], power: false, winkey: true }
     for raw in text.split("\n") {
         let line = raw.trim()
         if line.starts_with("height=") {
@@ -33,6 +36,10 @@ pub fn parse(text: str) -> Config {
             c.tray.push(line[5..line.len()].clone())
         } else if line.starts_with("hide=") {
             c.hide.push(line[5..line.len()].clone())
+        } else if line.starts_with("power=") {
+            c.power = line == "power=1"
+        } else if line.starts_with("winkey=") {
+            c.winkey = line != "winkey=0"
         } else if line.starts_with("pin=") {
             let parts: Vec<str> = []
             let rest = line[4..line.len()].clone()
@@ -49,6 +56,8 @@ pub fn show(c: Config) -> str {
     let out = "height=${c.height}\n"
     for t in c.tray { out.push("tray=${t}\n") }
     for h in c.hide { out.push("hide=${h}\n") }
+    if c.power { out.push("power=1\n") }
+    if !c.winkey { out.push("winkey=0\n") }
     for p in c.pins { out.push("pin=${p.key}|${p.exe}|${p.name}\n") }
     out
 }

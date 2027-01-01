@@ -58,10 +58,11 @@ pub enum Part {
     Track
     /// One of the bar's heights.
     Height(u64)
-    /// The switch of one of the bar's own items, of starting at sign-in, of opening folders, and of a program.
+    /// The switch of one of the bar's own items, the power button after them, of starting at sign-in, of opening folders, of the Windows key, and of a program.
     Item(u64)
     Starts
     Folders
+    WinKey
     Program(u64)
     /// The row with the heights, and a group with its title: nothing to click.
     Heights
@@ -97,7 +98,7 @@ pub fn layout(width: i64, height: i64, scale: i64, programs: u64, heights: u64, 
     // An empty list has one line that says so.
     let lines = if programs == 0 { 1 } else { programs.to_i64() }
     let tray = title + row * lines
-    let items = title + row * 4
+    let items = title + row * 5
     let wide = two_columns(width, scale)
     let column = if wide { (width - edge * 3) / 2 } else { width - edge * 2 }
     let right = if wide { edge * 2 + column } else { edge }
@@ -120,7 +121,7 @@ pub fn layout(width: i64, height: i64, scale: i64, programs: u64, heights: u64, 
         boxes.push(Box { part: .Track, x: width - bar, y: top, width: bar, height: screen })
     }
     for i in 0..programs { boxes.push(Box { part: .Program(i), x: left[0], y: tops[0] - down + title + row * i.to_i64(), width: column, height: row }) }
-    for i in 0..4 { boxes.push(Box { part: .Item(i), x: left[1], y: tops[1] - down + title + row * i.to_i64(), width: column, height: row }) }
+    for i in 0..5 { boxes.push(Box { part: .Item(i), x: left[1], y: tops[1] - down + title + row * i.to_i64(), width: column, height: row }) }
     let y = tops[2] - down + title
     let pad = core.metrics.px(12, scale)
     let each = (column - pad * 2) / heights.to_i64()
@@ -128,6 +129,7 @@ pub fn layout(width: i64, height: i64, scale: i64, programs: u64, heights: u64, 
     boxes.push(Box { part: .Heights, x: left[2], y, width: column, height: row * 2 })
     boxes.push(Box { part: .Starts, x: left[2], y: y + row * 2, width: column, height: row })
     boxes.push(Box { part: .Folders, x: left[2], y: y + row * 3, width: column, height: row })
+    boxes.push(Box { part: .WinKey, x: left[2], y: y + row * 4, width: column, height: row })
     for g in 0..3 { boxes.push(Box { part: .Group(g), x: left[g], y: tops[g] - down, width: column, height: sizes[g] }) }
     Plan { boxes, length, screen }
 }
@@ -159,10 +161,11 @@ pub fn find(boxes: [Box], part: Part) -> Option<Box> {
 pub fn stops(programs: u64, heights: u64, wide: bool) -> Vec<Part> {
     let out: Vec<Part> = []
     if wide { for i in 0..programs { out.push(.Program(i)) } }
-    for i in 0..4 { out.push(.Item(i)) }
+    for i in 0..5 { out.push(.Item(i)) }
     for i in 0..heights { out.push(.Height(i)) }
     out.push(.Starts)
     out.push(.Folders)
+    out.push(.WinKey)
     if !wide { for i in 0..programs { out.push(.Program(i)) } }
     out
 }

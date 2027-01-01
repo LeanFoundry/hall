@@ -11,6 +11,7 @@ pub enum Part {
     Volume
     Battery
     Clock
+    Power
 }
 
 @derive(Copy, Eq, Show)
@@ -26,6 +27,7 @@ pub struct Content {
     pub battery: bool
     /// 0: no clock.
     pub clock_width: i64
+    pub power: bool
 }
 
 /// The right group keeps its place; app buttons narrow, and the last ones drop out, when there is no room.
@@ -36,7 +38,8 @@ pub fn place(width: i64, m: core.metrics.Metrics, c: Content) -> Vec<Slot> {
     if c.volume { own.push(.Volume) }
     if c.battery { own.push(.Battery) }
     let chevron: i64 = if c.chevron { 1 } else { 0 }
-    let right = (c.tray.to_i64() + chevron + own.len().to_i64()) * small + c.clock_width
+    let power: i64 = if c.power { small } else { 0 }
+    let right = (c.tray.to_i64() + chevron + own.len().to_i64()) * small + c.clock_width + power
     let right_start = if right < width { width - right } else { 0 }
     let slots: Vec<Slot> = []
     slots.push(Slot { part: .Start, x: 0, width: m.button_width })
@@ -65,6 +68,7 @@ pub fn place(width: i64, m: core.metrics.Metrics, c: Content) -> Vec<Slot> {
         r += small
     }
     if c.clock_width > 0 { slots.push(Slot { part: .Clock, x: r, width: c.clock_width }) }
+    if c.power { slots.push(Slot { part: .Power, x: r + c.clock_width, width: power }) }
     slots
 }
 

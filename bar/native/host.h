@@ -100,6 +100,11 @@ HWND explorer_taskbar(void);
 void hide_explorer_taskbar(void);
 void reserve_strips(void);
 void restore_taskbar(int state);
+enum { OURS = 0x48616C6C }; // marks the keys that Hall presses itself
+
+// search.c
+bool lone_key(bool start, bool down, bool fresh);
+int start_hotkey(HWND h);
 
 // tray.c
 void tray_start(void);

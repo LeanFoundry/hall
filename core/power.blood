@@ -1,0 +1,54 @@
+/// Lock, sleep, restart, shut down and sign out: their names, and the words that find them in search.
+namespace core.power
+
+pub const LOCK: i64 = 0
+pub const SLEEP: i64 = 1
+pub const RESTART: i64 = 2
+pub const SHUT_DOWN: i64 = 3
+pub const SIGN_OUT: i64 = 4
+
+const NAMES: [str; 5] = ["Lock", "Sleep", "Restart", "Shut down", "Sign out"]
+const OTHERS: [str; 5] = ["lock screen", "suspend|standby", "reboot", "shutdown|power off|turn off", "log off|log out|logout|signout"]
+
+pub fn name(what: i64) -> str { NAMES[what.to_u64()].clone() }
+
+/// The power button's menu, in its order. Many PCs cannot sleep.
+pub fn choices(sleeps: bool) -> Vec<i64> { if sleeps { [LOCK, SLEEP, RESTART, SHUT_DOWN] } else { [LOCK, RESTART, SHUT_DOWN] } }
+
+/// `whole`: the query is the action's full name, so it stands first. Otherwise it only begins it.
+@derive(Copy, Eq, Show)
+pub struct Found { pub what: i64, pub whole: bool }
+
+/// The row that Enter takes. An action whose name is only begun waits for the arrows, unless nothing else was found.
+pub fn chosen(found: [Found], rows: u64) -> u64 {
+    let begun: u64 = 0
+    for f in found {
+        if f.whole { return 0 }
+        begun += 1
+    }
+    if begun < rows { begun } else { 0 }
+}
+
+/// Three letters at least: nothing here may run by accident.
+pub fn find(query: str, sleeps: bool) -> Vec<Found> {
+    let out: Vec<Found> = []
+    let typed = ""
+    for w in core.search.words(query) {
+        if typed.len() > 0 { typed.push(" ") }
+        typed.push(w)
+    }
+    if typed.len() < 3 { return out }
+    for i in 0..5 {
+        let what = i.to_i64()
+        if what == SLEEP && !sleeps { continue }
+        let words = "${std.text.lower(NAMES[i])}|${OTHERS[i]}"
+        let whole = false
+        let begins = false
+        for w in words.split("|") {
+            if w == typed { whole = true }
+            if w.starts_with(typed) { begins = true }
+        }
+        if begins { out.push(Found { what, whole }) }
+    }
+    out
+}

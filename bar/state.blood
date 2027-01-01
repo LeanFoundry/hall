@@ -217,5 +217,6 @@ pub fn slots(s: State, surface: i32) -> Vec<core.layout.Slot> needs { Host } {
         volume: !s.config.hide.contains("volume")
         battery: s.status.battery >= 0 && !s.config.hide.contains("battery")
         clock_width: if s.config.hide.contains("clock") { 0 } else { widest + m.font + m.font / 2 }
+        power: s.config.power
     })
 }

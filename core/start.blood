@@ -1,0 +1,258 @@
+/// The Start menu: pinned apps at the left, every app by letter at the right, the user and the power button at the foot.
+namespace core.start
+
+pub const WIDTH: i64 = 640
+pub const HEIGHT: i64 = 600
+pub const HEAD: i64 = 48
+pub const FOOT: i64 = 48
+pub const TITLE: i64 = 36
+pub const ROW: i64 = 36
+pub const TILE: i64 = 88
+pub const COLUMNS: u64 = 4
+const PAD: i64 = 12
+
+// ---------------------------------------------------------------- apps
+
+@derive(Copy, Eq, Show)
+pub enum Line { Letter(u8), App(u64) }
+
+/// The letter an app stands under. Digits and everything else come under `#`.
+pub fn letter(name: str) -> u8 {
+    for b in std.bytes.of_str(name) {
+        if b >= 'a' && b <= 'z' { return b - 32 }
+        if b >= 'A' && b <= 'Z' { return b }
+        return '#'
+    }
+    '#'
+}
+
+struct Named { key: str, app: u64 }
+
+/// Every app in order, with a line before each new letter.
+pub fn lines(names: [str]) -> Vec<Line> {
+    let all: Vec<Named> = []
+    for i in 0..names.len() {
+        let mark = if letter(names[i]) == '#' { "0" } else { "1" }
+        all.push(Named { key: "${mark}${std.text.lower(names[i])}", app: i })
+    }
+    all.sort_by({ a, b => a.key.cmp(b.key) })
+    let out: Vec<Line> = []
+    let last: u8 = 0
+    for n in all {
+        let now = letter(names[n.app])
+        if now != last { out.push(.Letter(now)) }
+        last = now
+        out.push(.App(n.app))
+    }
+    out
+}
+
+// ---------------------------------------------------------------- pins: the ids of apps, one per line in `start.txt`
+
+pub fn parse(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in text.split("\n") {
+        let id = raw.trim().clone()
+        if id.len() > 0 && !out.contains(id) { out.push(id) }
+    }
+    out
+}
+
+pub fn show(pins: [str]) -> str {
+    let out = ""
+    for p in pins { out.push("${p}\n") }
+    out
+}
+
+const APPS: str = "shell:AppsFolder\\"
+
+/// Before the user has pinned anything: what is on the bar, the apps opened most from search, and Hall's own.
+pub fn first(bar: [str], uses: [core.search.Use], ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in bar { if ids.contains(b) && !out.contains(b) { out.push(b.clone()) } }
+    let most: Vec<core.search.Use> = []
+    for u in uses { most.push(core.search.Use { count: u.count, key: u.key.clone() }) }
+    most.sort_by({ a, b => b.count.cmp(a.count) })
+    for u in most {
+        if out.len() >= 12 { break }
+        if !u.key.starts_with(APPS) { continue }
+        let id = u.key[APPS.len()..u.key.len()].clone()
+        if ids.contains(id) && !out.contains(id) { out.push(id) }
+    }
+    for i in ids { if i.starts_with("Hall.") && !out.contains(i) { out.push(i.clone()) } }
+    out
+}
+
+/// `id` takes the place of `to`, and what lies between moves up by one.
+pub fn moved(pins: [str], id: str, to: str) -> Vec<str> {
+    let from: u64 = 0
+    let until: u64 = 0
+    for i in 0..pins.len() {
+        if pins[i] == id { from = i }
+        if pins[i] == to { until = i }
+    }
+    let out: Vec<str> = []
+    for p in pins {
+        if p == to && until < from { out.push(id.clone()) }
+        if p != id { out.push(p.clone()) }
+        if p == to && until >= from { out.push(id.clone()) }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- layout
+
+@derive(Copy, Eq, Show)
+pub enum Part { Pin(u64), Line(u64), Thumb, User, Power }
+
+@derive(Copy, Eq)
+pub struct Box { pub part: Part, pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+/// `grid`: how many rows of pins are seen, `rows`: how many lines of the list.
+pub struct Plan { pub boxes: Vec<Box>, pub width: i64, pub height: i64, pub grid: u64, pub rows: u64 }
+
+/// How many rows the pins take.
+pub fn pin_rows(pins: u64) -> u64 { (pins + COLUMNS - 1) / COLUMNS }
+
+/// The first row or line, so that the last page is full.
+pub fn held(top: u64, count: u64, seen: u64) -> u64 {
+    let most = if count > seen { count - seen } else { 0 }
+    if top > most { most } else { top }
+}
+
+/// `room` is the free height of the screen in pixels. `pin_top` and `line_top` are the first row of pins and the first line shown.
+/// Everything lies on whole lines, so nothing is cut at the foot.
+pub fn layout(room: i64, scale: i64, pins: u64, lines: [Line], pin_top: u64, line_top: u64) -> Plan {
+    let head = core.metrics.px(HEAD + TITLE, scale)
+    let foot = core.metrics.px(FOOT, scale)
+    let row = core.metrics.px(ROW, scale)
+    let tile = core.metrics.px(TILE, scale)
+    let pad = core.metrics.px(PAD, scale)
+    let width = core.metrics.px(WIDTH, scale)
+    let full = core.metrics.px(HEIGHT, scale)
+    let least = head + foot + tile + pad
+    let low = if full > room { room } else { full }
+    let height = if low < least { least } else { low }
+    let body = height - head - foot - pad
+    let grid = (body / tile).to_u64()
+    let rows = (body / row).to_u64()
+    let boxes: Vec<Box> = []
+    for i in 0..pins {
+        let down = i / COLUMNS
+        if down < pin_top || down >= pin_top + grid { continue }
+        boxes.push(Box { part: .Pin(i), x: pad + tile * (i % COLUMNS).to_i64(), y: head + tile * (down - pin_top).to_i64(), width: tile, height: tile })
+    }
+    let left = pad * 3 + tile * COLUMNS.to_i64()
+    let bar = core.metrics.px(12, scale)
+    if lines.len() > rows {
+        let track = row * rows.to_i64()
+        let natural = track * rows.to_i64() / lines.len().to_i64()
+        let small = core.metrics.px(28, scale)
+        let thumb = if natural < small { small } else { natural }
+        let y = head + (track - thumb) * line_top.to_i64() / (lines.len() - rows).to_i64()
+        boxes.push(Box { part: .Thumb, x: width - bar, y, width: bar, height: thumb })
+    }
+    for i in line_top..line_top + rows {
+        if i >= lines.len() { break }
+        boxes.push(Box { part: .Line(i), x: left, y: head + row * (i - line_top).to_i64(), width: width - left - bar, height: row })
+    }
+    let button = core.metrics.px(36, scale)
+    let gap = (foot - button) / 2
+    boxes.push(Box { part: .User, x: pad, y: height - foot + gap, width: core.metrics.px(240, scale), height: button })
+    boxes.push(Box { part: .Power, x: width - pad - button, y: height - foot + gap, width: button, height: button })
+    Plan { boxes, width, height, grid, rows }
+}
+
+pub fn hit(boxes: [Box], x: i64, y: i64) -> Option<Part> {
+    for b in boxes { if x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height { return .Some(b.part) } }
+    .None
+}
+
+pub fn find(boxes: [Box], part: Part) -> Option<Box> {
+    for b in boxes { if b.part == part { return .Some(b) } }
+    .None
+}
+
+/// The first line of the list when its thumb's upper edge is dragged `y` pixels down a track of `track` pixels.
+pub fn dragged(y: i64, thumb: i64, track: i64, lines: u64, rows: u64) -> u64 {
+    if lines <= rows { return 0 }
+    core.settings.dragged(y, thumb, (lines - rows).to_i64() + track, track).to_u64()
+}
+
+// ---------------------------------------------------------------- keys
+
+@derive(Copy, Eq, Show)
+pub enum Key { Left, Right, Up, Down, PageUp, PageDown, Next, Previous }
+
+/// The line with an app nearest to `from`, looking down or up first.
+fn app_line(lines: [Line], from: i64, down: bool) -> Option<Part> {
+    let n = lines.len().to_i64()
+    let start = if from < 0 { 0 } else if from >= n { n - 1 } else { from }
+    for turn in 0..2 {
+        let step: i64 = if down == (turn == 0) { 1 } else { -1 }
+        let i = start
+        while i >= 0 && i < n {
+            if lines[i.to_u64()] is .App(_) { return .Some(.Line(i.to_u64())) }
+            i += step
+        }
+    }
+    .None
+}
+
+/// Where a key leads. None is the text field. Tab goes from group to group, the arrows through a group and on to its neighbour.
+pub fn step(at: Option<Part>, key: Key, pins: u64, lines: [Line], line_top: u64, rows: u64) -> Option<Part> {
+    let list = app_line(lines, line_top.to_i64(), true)
+    let grid: Option<Part> = if pins > 0 { .Some(.Pin(0)) } else { .None }
+    let begin = if pins > 0 { grid } else { list }
+    let .Some(now) = at else {
+        return match key {
+            .Previous => .Some(.Power)
+            .Down => begin
+            .Next => begin
+            .Right => begin
+            .PageDown => list
+            _ => .None
+        }
+    }
+    match now {
+        .Pin(i) => match key {
+            .Left => if i % COLUMNS == 0 { at } else { .Some(.Pin(i - 1)) }
+            .Right => if i % COLUMNS == COLUMNS - 1 || i + 1 >= pins { list } else { .Some(.Pin(i + 1)) }
+            .Up => if i < COLUMNS { .None } else { .Some(.Pin(i - COLUMNS)) }
+            .Down => if i + COLUMNS < pins { .Some(.Pin(i + COLUMNS)) } else if i / COLUMNS + 1 < pin_rows(pins) { .Some(.Pin(pins - 1)) } else { .Some(.User) }
+            .PageUp => .Some(.Pin(0))
+            .PageDown => .Some(.Pin(pins - 1))
+            .Next => list
+            .Previous => .None
+        }
+        .Line(i) => {
+            let y = i.to_i64()
+            match key {
+                .Left => if pins > 0 { grid } else { at }
+                .Right => at
+                // Above the first app there is only its letter.
+                .Up => if y < 2 { .None } else { app_line(lines, y - 1, false) }
+                .Down => if y + 1 >= lines.len().to_i64() { .Some(.Power) } else { app_line(lines, y + 1, true) }
+                .PageUp => app_line(lines, y - rows.to_i64(), true)
+                .PageDown => app_line(lines, y + rows.to_i64(), true)
+                .Next => .Some(.User)
+                .Previous => grid
+            }
+        }
+        .User => match key {
+            .Right => .Some(.Power)
+            .Next => .Some(.Power)
+            .Up => if pins > 0 { .Some(.Pin(pins - 1)) } else { list }
+            .Previous => list
+            _ => at
+        }
+        .Power => match key {
+            .Left => .Some(.User)
+            .Previous => .Some(.User)
+            .Up => list
+            .Next => .None
+            _ => at
+        }
+        .Thumb => .None
+    }
+}

@@ -6,12 +6,15 @@
 #include <shellapi.h>
 #include <shellscalingapi.h>
 #include <shlobj.h>
+#define SECURITY_WIN32
+#include <security.h>
+#include <propkey.h>
 
 #ifndef SEARCH_CLASS
 #define SEARCH_CLASS L"HallSearch" // the dry build has its own, so that it never meets the one in use
 #endif
 
-enum { HOTKEY = 1, SHOW = WM_APP + 1, APPS = WM_APP + 2, MAX_APPS = 2048 };
+enum { HOTKEY = 1, START = 2, SHOW = WM_APP + 1, APPS = WM_APP + 2, MAX_APPS = 2048 };
 
 typedef struct { wchar_t name[128], id[MAX_PATH]; HICON icon; } App;
 typedef struct { int count; App apps[]; } AppList;
@@ -87,8 +90,19 @@ static void take_apps(AppList *list, bool whole) {
 
 int32_t wb_apps(void) { return apps ? apps->count : 0; }
 
-// `what`: 0 name, 1 id.
-size_t wb_app(int32_t i, int32_t what, uint8_t *out, size_t cap) { return narrow(what ? apps->apps[i].id : apps->apps[i].name, out, cap); }
+// `what`: 0 name, 1 id, 2 its program file, if it has one.
+size_t wb_app(int32_t i, int32_t what, uint8_t *out, size_t cap) {
+    if (what < 2) return narrow(what ? apps->apps[i].id : apps->apps[i].name, out, cap);
+    wchar_t name[MAX_PATH + 32], *path = nullptr;
+    IShellItem2 *item;
+    size_t n = 0;
+    swprintf(name, MAX_PATH + 32, L"shell:AppsFolder\\%ls", apps->apps[i].id);
+    if (FAILED(SHCreateItemFromParsingName(name, nullptr, &IID_IShellItem2, (void **)&item))) return 0;
+    if (SUCCEEDED(IShellItem2_GetString(item, &PKEY_Link_TargetParsingPath, &path)) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) n = narrow(path, out, cap);
+    CoTaskMemFree(path);
+    IShellItem2_Release(item);
+    return n;
+}
 
 int64_t wb_app_image(int32_t i) { return (int64_t)(intptr_t)apps->apps[i].icon; }
 
@@ -143,6 +157,69 @@ int64_t wb_file_image(const uint8_t *path, size_t len) {
     return (int64_t)(intptr_t)k->icon;
 }
 
+// ---------------------------------------------------------------- the Windows key
+
+// True when the Windows key was pressed and released with nothing in between. `start`: this is the Windows key;
+// `fresh`: it was up before, and no Ctrl, Shift or Alt is held.
+bool lone_key(bool start, bool down, bool fresh) {
+    static bool alone;
+    if (start && !down) { bool was = alone; alone = false; return was; }
+    if (!start) { if (down) alone = false; }
+    else if (fresh) alone = true;
+    return false;
+}
+
+static int start_key;
+
+// Registers the first of Win+F24 to Win+F13 that no other program holds. 0: none is free.
+int start_hotkey(HWND h) {
+    for (int key = VK_F24; key >= VK_F13; key--) if (RegisterHotKey(h, START, MOD_WIN | MOD_NOREPEAT, key)) return key;
+    return 0;
+}
+
+static bool key_down(int key) { return GetAsyncKeyState(key) < 0; }
+
+// On release Windows sees Win+`start_key` instead, a hotkey of this window. So its own Start stays closed, and this window may take the keyboard.
+static LRESULT CALLBACK key_hook(int code, WPARAM wp, LPARAM lp) {
+    const KBDLLHOOKSTRUCT *k = (const KBDLLHOOKSTRUCT *)lp;
+    if (code != HC_ACTION || k->dwExtraInfo == OURS) return CallNextHookEx(nullptr, code, wp, lp);
+    bool start = k->vkCode == VK_LWIN || k->vkCode == VK_RWIN, down = !(k->flags & LLKHF_UP);
+    bool fresh = start && down && !key_down(VK_LWIN) && !key_down(VK_RWIN) && !key_down(VK_CONTROL) && !key_down(VK_SHIFT) && !key_down(VK_MENU);
+    if (lone_key(start, down, fresh)) {
+        INPUT in[3] = { 0 };
+        for (int i = 0; i < 3; i++) in[i] = (INPUT){ INPUT_KEYBOARD, .ki = { .wVk = (WORD)start_key, .dwFlags = i ? KEYEVENTF_KEYUP : 0, .dwExtraInfo = OURS } };
+        in[2].ki.wVk = (WORD)k->vkCode;
+        in[2].ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        if (SendInput(3, in, sizeof *in) == 3) return 1;
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+// A thread of its own: Windows drops a keyboard hook that answers late.
+static unsigned __stdcall key_thread(void *) {
+    MSG m;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, key_hook, GetModuleHandleW(nullptr), 0);
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) {}
+    UnhookWindowsHookEx(hook);
+    return 0;
+}
+
+// Takes the Windows key for Start, or gives it back to Windows.
+void wb_search_keys(bool on) {
+    static HANDLE thread;
+    HWND h = surfaces[PANEL].hwnd;
+    if (on == (thread != nullptr)) return;
+    if (!on) {
+        PostThreadMessageW(GetThreadId(thread), WM_QUIT, 0, 0);
+        CloseHandle(thread);
+        thread = nullptr;
+        UnregisterHotKey(h, START);
+    } else if ((start_key = start_hotkey(h))) {
+        thread = (HANDLE)_beginthreadex(nullptr, 0, key_thread, nullptr, 0, nullptr);
+    }
+}
+
 // ---------------------------------------------------------------- the window
 
 static LRESULT CALLBACK field_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -150,25 +227,45 @@ static LRESULT CALLBACK field_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         emit(EV_KEY, PANEL, (int)wp, 0, (GetKeyState(VK_CONTROL) < 0 ? 1 : 0) | (GetKeyState(VK_SHIFT) < 0 ? 2 : 0));
         return 0;
     }
-    if (m == WM_CHAR && (wp == '\r' || wp == '\n' || wp == 27 || wp == 127)) return 0; // these would only beep or show a box
+    // Without a text these move through Start.
+    if (m == WM_KEYDOWN && (wp == VK_LEFT || wp == VK_RIGHT || wp == VK_TAB || wp == VK_APPS) && !GetWindowTextLengthW(h)) {
+        emit(EV_KEY, PANEL, (int)wp, 0, GetKeyState(VK_SHIFT) < 0 ? 2 : 0);
+        return 0;
+    }
+    if (m == WM_PAINT && !GetWindowTextLengthW(h)) {
+        LRESULT r = CallWindowProcW(edit_proc, h, m, wp, lp);
+        RECT at;
+        HideCaret(h);
+        HDC dc = GetDC(h);
+        SelectObject(dc, field_font);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB((GetRValue(field_color) + GetRValue(field_back)) / 2, (GetGValue(field_color) + GetGValue(field_back)) / 2, (GetBValue(field_color) + GetBValue(field_back)) / 2));
+        SendMessageW(h, EM_GETRECT, 0, (LPARAM)&at);
+        DrawTextW(dc, L"Search apps and files", -1, &at, DT_SINGLELINE | DT_NOPREFIX);
+        ReleaseDC(h, dc);
+        ShowCaret(h);
+        return r;
+    }
+    if (m == WM_CHAR && (wp == '\r' || wp == '\n' || wp == '\t' || wp == 27 || wp == 127)) return 0; // these would only beep or show a box
     return CallWindowProcW(edit_proc, h, m, wp, lp);
 }
 
 static LRESULT CALLBACK search_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == settings_message()) { emit(EV_CONFIG, PANEL, 0, 0, 0); return 0; }
     switch (m) {
     case WM_MOUSEACTIVATE: return MA_ACTIVATE;
     case WM_ACTIVATE:
         if (LOWORD(wp) == WA_INACTIVE) emit(EV_BLUR, PANEL, 0, 0, 0);
         else SetFocus(field);
         return 0;
-    case WM_HOTKEY:
-    case SHOW: emit(EV_HOTKEY, PANEL, 0, 0, m == SHOW); return 0;
+    case WM_HOTKEY: emit(EV_HOTKEY, PANEL, 0, 0, wp == START ? 2 : 0); return 0;
+    case SHOW: emit(EV_HOTKEY, PANEL, 0, 0, (int64_t)wp); return 0;
     case APPS: take_apps((AppList *)lp, wp); return 0;
     case WM_TIMER: // another program may hold the keys; it may also end
         if (RegisterHotKey(h, HOTKEY, MOD_ALT | MOD_NOREPEAT, VK_SPACE)) KillTimer(h, HOTKEY);
         return 0;
     case WM_COMMAND:
-        if (HIWORD(wp) == EN_CHANGE) emit(EV_TEXT, PANEL, 0, 0, 0);
+        if (HIWORD(wp) == EN_CHANGE) { InvalidateRect(field, nullptr, TRUE); emit(EV_TEXT, PANEL, 0, 0, 0); }
         return 0;
     case WM_CTLCOLOREDIT:
         SetTextColor((HDC)wp, field_color);
@@ -245,6 +342,14 @@ size_t wb_search_text(uint8_t *out, size_t cap) {
     return narrow(text, out, cap);
 }
 
+// The user's full name, or the one they sign in with.
+size_t wb_user(uint8_t *out, size_t cap) {
+    wchar_t name[256] = L"";
+    ULONG n = 256;
+    if (!GetUserNameExW(NameDisplay, name, &n) || !name[0]) { n = 256; GetUserNameW(name, &n); }
+    return narrow(name, out, cap);
+}
+
 // ---------------------------------------------------------------- actions
 
 // `how`: 0 open, 1 open as administrator (Windows asks), 2 show in its folder.
@@ -277,20 +382,20 @@ void wb_copy(const uint8_t *text, size_t len) {
 
 // ---------------------------------------------------------------- called by the bar
 
-// Starts the search program when it does not run; `show` also opens its window.
-void wb_search(bool show) {
+// Starts the search program when it does not run. `what`: 0 nothing more, 1 opens the search window, 2 opens or closes Start.
+void wb_search(int32_t what) {
     HWND h = FindWindowW(SEARCH_CLASS, nullptr);
     if (h) {
         DWORD pid;
-        if (!show) return;
+        if (!what) return;
         GetWindowThreadProcessId(h, &pid);
         AllowSetForegroundWindow(pid);
-        PostMessageW(h, SHOW, 0, 0);
+        PostMessageW(h, SHOW, (WPARAM)what, 0);
         return;
     }
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    ShellExecuteW(nullptr, nullptr, self, show ? L"--search show" : L"--search", nullptr, SW_SHOWNORMAL);
+    ShellExecuteW(nullptr, nullptr, self, what == 2 ? L"--search start" : what ? L"--search show" : L"--search", nullptr, SW_SHOWNORMAL);
 }
 
 void wb_search_quit(void) {

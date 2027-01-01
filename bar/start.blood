@@ -1,0 +1,357 @@
+/// Start: the search window in its second form, at the lower left. Typing turns its lists into what search finds.
+namespace bar
+
+const KEY_TAB: i32 = 9
+const KEY_LEFT: i32 = 37
+const KEY_RIGHT: i32 = 39
+const KEY_MENU: i32 = 93
+
+fn pins_file() -> str needs { std.sys.Env } { "${folder()}\\start.txt" }
+
+/// Takes over the list of apps. Until the user has changed the pins, Hall chooses them.
+fn load_apps(mut s: Search) needs { Host, std.sys.Env, std.sys.Fs } {
+    s.names = []
+    s.ids = []
+    for i in 0..Host.apps() {
+        s.names.push(app_text(i, 0))
+        s.ids.push(app_text(i, 1))
+    }
+    s.lines = core.start.lines(s.names)
+    let text = std.sys.Fs.read_text(pins_file()) catch { _ => "" }
+    s.pins = core.start.parse(text)
+    if text.len() == 0 {
+        let bar: Vec<str> = []
+        for p in read_config().pins { bar.push(p.key.clone()) }
+        s.pins = core.start.first(bar, s.uses, s.ids)
+    }
+    show_pins(mut s)
+    // Their larger icons are ready before Start opens.
+    Host.search_place(mut s.place)
+    for app in s.shown { let _ = pin_icon(s, app) }
+}
+
+/// An app that is gone keeps its pin, unseen, until it is back.
+fn show_pins(mut s: Search) {
+    s.shown = []
+    for p in s.pins {
+        for i in 0..s.ids.len() { if s.ids[i] == p { s.shown.push(i) } }
+    }
+}
+
+fn save_pins(mut s: Search) needs { Host, std.sys.Env, std.sys.Fs } {
+    show_pins(mut s)
+    let ok = true
+    std.sys.Fs.make_dir_all(folder()) catch { _ => { ok = false } }
+    // A lone line end stands for no pins at all.
+    std.sys.write_text(pins_file(), if s.pins.len() == 0 { "\n" } else { core.start.show(s.pins) }) catch { _ => { ok = false } }
+    if !ok { Host.say(std.bytes.of_str("The pins could not be saved in ${folder()}.")) }
+}
+
+fn pin_icon(s: Search, app: u64) -> i64 needs { Host } { Host.app_icon(std.bytes.of_str(s.ids[app]), [], z(s, 32).to_i32()) }
+
+fn typing(s: Search) -> bool { s.query.trim().len() > 0 }
+
+/// Puts every part in its place, and the lists back on their pages.
+fn place_start(mut s: Search) {
+    let room = s.place.height.to_i64() - z(s, 16)
+    let scale = s.place.scale.to_i64()
+    let pins: u64 = if typing(s) { 0 } else { s.shown.len() }
+    let none: Vec<core.start.Line> = []
+    let first = core.start.layout(room, scale, 0, none, 0, 0)
+    s.pin_top = core.start.held(s.pin_top, core.start.pin_rows(pins), first.grid)
+    s.line_top = core.start.held(s.line_top, s.lines.len(), first.rows)
+    s.plan = if typing(s) { first } else { core.start.layout(room, scale, pins, s.lines, s.pin_top, s.line_top) }
+}
+
+// ---------------------------------------------------------------- events
+
+/// True when the event was for one of Start's own parts. What search found is left to the search window.
+fn on_start(mut s: Search, ev: Event) -> bool needs { Host, std.sys.Env, std.sys.Fs } {
+    if ev.kind == EV_KEY { return !typing(s) && on_start_key(mut s, ev) }
+    if ev.kind == EV_WHEEL { return !typing(s) && on_start_wheel(mut s, ev) }
+    let part: Option<core.start.Part> = if ev.kind == EV_LEAVE { .None } else { core.start.hit(s.plan.boxes, ev.x.to_i64(), ev.y.to_i64()) }
+    if ev.kind == EV_MOVE || ev.kind == EV_LEAVE {
+        let moved = s.mouse_x >= 0 && (ev.x != s.mouse_x || ev.y != s.mouse_y)
+        if s.press is .Some(held) && ev.kind == EV_MOVE { return drag_start(mut s, held, part, ev) }
+        // The list may open, or scroll, under a pointer that does not move.
+        if ev.kind == EV_MOVE && !moved {
+            s.mouse_x = ev.x
+            s.mouse_y = ev.y
+            return true
+        }
+        if part != s.at {
+            s.at = part
+            draw_start(mut s)
+        }
+        return part is .Some(_) || !typing(s)
+    }
+    if ev.kind == EV_DOWN {
+        s.press = part
+        s.press_x = ev.x.to_i64()
+        s.press_y = ev.y.to_i64()
+        s.dragged = false
+        if core.start.find(s.plan.boxes, .Thumb) is .Some(b) { s.grip = ev.y.to_i64() - b.y }
+        return part is .Some(_)
+    }
+    if ev.kind == EV_UP {
+        let held = s.press
+        let dragged = s.dragged
+        s.press = .None
+        s.dragged = false
+        if dragged {
+            save_pins(mut s)
+            draw_start(mut s)
+            return true
+        }
+        let .Some(one) = part else { return !typing(s) }
+        if held == part { act_start(mut s, one, 0) }
+        return true
+    }
+    if ev.kind == EV_RIGHT {
+        if part is .Some(one) { start_menu(mut s, one, s.left + ev.x.to_i64(), s.upper + ev.y.to_i64()) }
+        return true
+    }
+    false
+}
+
+fn drag_start(mut s: Search, held: core.start.Part, over: Option<core.start.Part>, ev: Event) -> bool needs { Host } {
+    if held == .Thumb {
+        if core.start.find(s.plan.boxes, .Thumb) is .Some(b) {
+            let y = ev.y.to_i64() - s.grip - z(s, core.start.HEAD + core.start.TITLE)
+            s.line_top = core.start.dragged(y, b.height, z(s, core.start.ROW) * s.plan.rows.to_i64(), s.lines.len(), s.plan.rows)
+            draw_start(mut s)
+        }
+        return true
+    }
+    let .Pin(from) = held else { return true }
+    let x = ev.x.to_i64() - s.press_x
+    let y = ev.y.to_i64() - s.press_y
+    if !s.dragged && x * x + y * y < 36 { return true }
+    s.dragged = true
+    let .Some(part) = over else { return true }
+    let .Pin(to) = part else { return true }
+    if to == from { return true }
+    s.pins = core.start.moved(s.pins, s.ids[s.shown[from]], s.ids[s.shown[to]])
+    show_pins(mut s)
+    s.press = over
+    s.at = over
+    draw_start(mut s)
+    true
+}
+
+fn on_start_wheel(mut s: Search, ev: Event) -> bool needs { Host } {
+    let down = ev.data < 0
+    if ev.x.to_i64() < z(s, core.start.TILE) * core.start.COLUMNS.to_i64() {
+        s.pin_top = if down { s.pin_top + 1 } else if s.pin_top > 0 { s.pin_top - 1 } else { 0 }
+    } else {
+        s.line_top = if down { s.line_top + 3 } else if s.line_top > 3 { s.line_top - 3 } else { 0 }
+    }
+    place_start(mut s)
+    s.at = core.start.hit(s.plan.boxes, ev.x.to_i64(), ev.y.to_i64())
+    draw_start(mut s)
+    true
+}
+
+fn on_start_key(mut s: Search, ev: Event) -> bool needs { Host, std.sys.Env, std.sys.Fs } {
+    let back = ev.data & 2 != 0
+    if ev.x == KEY_ENTER {
+        if s.at is .Some(part) { act_start(mut s, part, if ev.data == 3 { 1 } else if ev.data == 1 { 2 } else { 0 }) }
+        return true
+    }
+    if ev.x == KEY_MENU {
+        let .Some(part) = s.at else { return true }
+        if core.start.find(s.plan.boxes, part) is .Some(b) { start_menu(mut s, part, s.left + b.x + b.width / 2, s.upper + b.y + b.height / 2) }
+        return true
+    }
+    let key: core.start.Key = if ev.x == KEY_TAB { if back { .Previous } else { .Next } }
+        else if ev.x == KEY_LEFT { .Left } else if ev.x == KEY_RIGHT { .Right } else if ev.x == KEY_UP { .Up } else if ev.x == KEY_DOWN { .Down }
+        else if ev.x == KEY_PAGE_UP { .PageUp } else if ev.x == KEY_PAGE_DOWN { .PageDown } else { return false }
+    s.at = core.start.step(s.at, key, s.shown.len(), s.lines, s.line_top, s.plan.rows)
+    if s.at is .Some(part) {
+        if part is .Pin(i) { s.pin_top = core.search.scroll(s.pin_top, i / core.start.COLUMNS, s.plan.grid) }
+        // The first app is shown with its letter.
+        if part is .Line(i) { s.line_top = if i == 1 { 0 } else { core.search.scroll(s.line_top, i, s.plan.rows) } }
+    }
+    draw_start(mut s)
+    true
+}
+
+fn app_of(s: Search, part: core.start.Part) -> Option<u64> {
+    if part is .Pin(i) { return .Some(s.shown[i]) }
+    if part is .Line(i) {
+        if s.lines[i] is .App(app) { return .Some(app) }
+    }
+    .None
+}
+
+fn act_start(mut s: Search, part: core.start.Part, how: i32) needs { Host, std.sys.Env, std.sys.Fs } {
+    if app_of(s, part) is .Some(app) {
+        open_app(mut s, app, how)
+        return
+    }
+    if part is .User || part is .Power {
+        if core.start.find(s.plan.boxes, part) is .Some(b) { start_menu(mut s, part, s.left + b.x, s.upper + b.y) }
+    }
+}
+
+/// `how`: 0 open, 1 as administrator, 2 show its program file.
+fn open_app(mut s: Search, app: u64, how: i32) needs { Host, std.sys.Env, std.sys.Fs } {
+    if how == 2 {
+        let file = app_text(app.to_i32(), 2)
+        if file.len() == 0 { return }
+        close_search(mut s)
+        Host.open(std.bytes.of_str(file), 2)
+        return
+    }
+    let target = "shell:AppsFolder\\${s.ids[app]}"
+    close_search(mut s)
+    open_target(mut s, target, how)
+}
+
+fn start_menu(mut s: Search, part: core.start.Part, x: i64, y: i64) needs { Host, std.sys.Env, std.sys.Fs } {
+    if part is .Power {
+        let choices = core.power.choices(s.sleeps)
+        let pick = Host.menu(x.to_i32(), y.to_i32(), std.bytes.of_str(power_items(choices)))
+        if pick < 0 { return }
+        close_search(mut s)
+        Host.power(choices[pick.to_u64()].to_i32())
+        return
+    }
+    if part is .User {
+        let pick = Host.menu(x.to_i32(), y.to_i32(), std.bytes.of_str("Account settings\n${core.power.name(core.power.SIGN_OUT)}"))
+        if pick < 0 { return }
+        close_search(mut s)
+        if pick == 0 { Host.open(std.bytes.of_str("ms-settings:yourinfo"), 0) } else { Host.power(core.power.SIGN_OUT.to_i32()) }
+        return
+    }
+    let .Some(app) = app_of(s, part) else { return }
+    let id = s.ids[app].clone()
+    let pinned = s.pins.contains(id)
+    let file = if app_text(app.to_i32(), 2).len() > 0 { "" } else { "~" }
+    let items = "Open\nRun as administrator\n${file}Show in folder\n-\n${if pinned { "Unpin from Start" } else { "Pin to Start" }}\n-\nUninstall in Windows' settings"
+    let pick = Host.menu(x.to_i32(), y.to_i32(), std.bytes.of_str(items))
+    if pick >= 0 && pick <= 2 { open_app(mut s, app, pick) }
+    if pick == 4 {
+        if pinned {
+            let kept: Vec<str> = []
+            for p in s.pins { if p != id { kept.push(p.clone()) } }
+            s.pins = kept
+        } else { s.pins.push(id) }
+        save_pins(mut s)
+        s.at = .None
+        draw_start(mut s)
+    }
+    if pick == 6 {
+        close_search(mut s)
+        Host.open(std.bytes.of_str("ms-settings:appsfeatures"), 0)
+    }
+}
+
+fn power_items(choices: [i64]) -> str {
+    let items = ""
+    for c in choices {
+        if items.len() > 0 { items.push("\n") }
+        items.push(core.power.name(c))
+    }
+    items
+}
+
+// ---------------------------------------------------------------- drawing
+
+/// The search box, lighter than the window around it.
+fn box_color(t: Theme) -> u32 { if t.light != 0 { 0xFFFFFFFF } else { 0xFF2D2D2D } }
+
+fn draw_start(mut s: Search) needs { Host } {
+    place_start(mut s)
+    let c = colors(s.theme)
+    let width = s.plan.width
+    let height = s.plan.height
+    let pad = z(s, 12)
+    let head = z(s, core.start.HEAD)
+    let foot = z(s, core.start.FOOT)
+    let title = z(s, core.start.TITLE)
+    Host.panel_size(width.to_i32(), height.to_i32())
+    fill(PANEL, 0, 0, width, height, 0, c.back)
+    fill(PANEL, pad, z(s, 10), width - pad * 2, z(s, 34), z(s, 6), box_color(s.theme))
+    symbol(PANEL, pad + z(s, 10), z(s, 10), z(s, 18), z(s, 34), z(s, 14), c.dim, 0xE721)
+    if typing(s) {
+        draw_rows(mut s, c, width, height - head - foot)
+    } else {
+        let left = pad * 3 + z(s, core.start.TILE) * core.start.COLUMNS.to_i64()
+        Host.text(PANEL, (pad * 2).to_i32(), head.to_i32(), z(s, 200).to_i32(), title.to_i32(), z(s, 13).to_i32(), 1, 0, c.text, std.bytes.of_str("Pinned"))
+        Host.text(PANEL, (left + z(s, 8)).to_i32(), head.to_i32(), z(s, 200).to_i32(), title.to_i32(), z(s, 13).to_i32(), 1, 0, c.text, std.bytes.of_str("All apps"))
+        fill(PANEL, left - pad, head + z(s, 10), 1, height - head - foot - z(s, 20), 0, c.active)
+        if s.shown.len() == 0 && s.names.len() > 0 {
+            label(PANEL, pad * 2, head + title, left - pad * 4, z(s, 40), z(s, 12), 0, c.dim, "Right-click an app to pin it here")
+        }
+        for b in s.plan.boxes { draw_start_part(s, c, b) }
+    }
+    fill(PANEL, 0, height - foot, width, foot, 0, c.hover)
+    for b in s.plan.boxes {
+        if b.part is .User || b.part is .Power {
+            if s.at == .Some(b.part) { fill(PANEL, b.x, b.y, b.width, b.height, z(s, 5), c.active) }
+        }
+        if b.part is .Power { symbol(PANEL, b.x, b.y, b.width, b.height, z(s, 16), c.text, 0xE7E8) }
+        if b.part is .User {
+            symbol(PANEL, b.x + z(s, 8), b.y, z(s, 20), b.height, z(s, 16), c.text, 0xE77B)
+            label(PANEL, b.x + z(s, 40), b.y, b.width - z(s, 48), b.height, z(s, 13), 0, c.text, s.user)
+        }
+    }
+    s.left = s.place.x.to_i64() + z(s, 8)
+    s.upper = s.place.y.to_i64() + s.place.height.to_i64() - height - z(s, 8)
+    Host.panel_show(s.left.to_i32(), s.upper.to_i32())
+}
+
+fn draw_start_part(s: Search, c: Colors, b: core.start.Box) needs { Host } {
+    let hot = s.at == .Some(b.part)
+    match b.part {
+        .Pin(i) => {
+            let edge = z(s, 2)
+            if hot { fill(PANEL, b.x + edge, b.y + edge, b.width - edge * 2, b.height - edge * 2, z(s, 6), c.active) }
+            let app = s.shown[i]
+            let icon = z(s, 32)
+            let lines = two_lines(s.names[app], z(s, 12), b.width - z(s, 12))
+            let line = z(s, 15)
+            let high = icon + z(s, 6) + line * lines.len().to_i64()
+            // One line or two: the icons of a row stand level.
+            let top = b.y + z(s, 12)
+            Host.icon(PANEL, (b.x + (b.width - icon) / 2).to_i32(), top.to_i32(), icon.to_i32(), pin_icon(s, app))
+            for n in 0..lines.len() {
+                label(PANEL, b.x + z(s, 5), top + high - line * (lines.len() - n).to_i64(), b.width - z(s, 10), line, z(s, 12), 1, c.text, lines[n])
+            }
+        }
+        .Line(i) => match s.lines[i] {
+            .Letter(l) => {
+                Host.text(PANEL, (b.x + z(s, 8)).to_i32(), b.y.to_i32(), b.width.to_i32(), b.height.to_i32(), z(s, 12).to_i32(), 1, 0, c.dim, [l])
+            }
+            .App(app) => {
+                if hot { fill(PANEL, b.x, b.y + z(s, 1), b.width, b.height - z(s, 2), z(s, 5), c.active) }
+                let icon = z(s, 24)
+                Host.icon(PANEL, (b.x + z(s, 8)).to_i32(), (b.y + (b.height - icon) / 2).to_i32(), icon.to_i32(), Host.app_image(app.to_i32()))
+                label(PANEL, b.x + z(s, 42), b.y, b.width - z(s, 48), b.height, z(s, 13), 0, c.text, s.names[app])
+            }
+        }
+        .Thumb => {
+            let wide = z(s, if hot || s.press == .Some(.Thumb) { 8 } else { 4 })
+            fill(PANEL, b.x + (b.width - wide) / 2, b.y, wide, b.height, wide / 2, c.dim)
+        }
+        _ => {}
+    }
+}
+
+/// A name cut at a space when it is wider than its tile. The second line may still end in an ellipsis.
+fn two_lines(name: str, size: i64, width: i64) -> Vec<str> needs { Host } {
+    if Host.measure(size.to_i32(), 0, std.bytes.of_str(name)).to_i64() <= width { return [name.clone()] }
+    let first = ""
+    let rest = ""
+    for w in name.split(" ") {
+        let longer = if first.len() > 0 { "${first} ${w}" } else { w.clone() }
+        if rest.len() == 0 && Host.measure(size.to_i32(), 0, std.bytes.of_str(longer)).to_i64() <= width {
+            first = longer
+        } else {
+            if rest.len() > 0 { rest.push(" ") }
+            rest.push(w)
+        }
+    }
+    if first.len() == 0 { [name.clone()] } else { [first, rest] }
+}

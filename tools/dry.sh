@@ -7,7 +7,7 @@ flags="-std=c23 -O2 -Wall -Wextra -Wno-missing-field-initializers"
 rm -f build/dry.o build/dry_*.o build/*_test.exe # so that a failed step cannot pass with an old file
 gcc $flags -DTrackMouseEvent=dry_track -c $n/host.c -o build/dry_host.o &
 gcc $flags -DSendNotifyMessageW=dry_broadcast '-DHOST_CLASS=L"HallTestTray"' -c $n/tray.c -o build/dry_tray.o &
-gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus -DRegisterHotKey=dry_hotkey '-DSEARCH_CLASS=L"HallTestSearch"' -c $n/search.c -o build/dry_search.o &
+gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus -DRegisterHotKey=dry_hotkey -DSetWindowsHookExW=dry_hook '-DSEARCH_CLASS=L"HallTestSearch"' -c $n/search.c -o build/dry_search.o &
 gcc $flags -DSetForegroundWindow=dry_front -DGetForegroundWindow=dry_foreground -DSetFocus=dry_focus -DShowWindow=dry_show -c $n/frame.c -o build/dry_frame.o &
 gcc $flags -DSetForegroundWindow=dry_front -DGetForegroundWindow=dry_foreground -DSetFocus=dry_focus -DShowWindow=dry_show '-DFILES_CLASS=L"HallTestFiles"' -c $n/files.c -o build/dry_files.o &
 gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DTASKS_CLASS=L"HallTestTasks"' -c $n/tasks.c -o build/dry_tasks.o &
@@ -17,8 +17,8 @@ gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DSETTINGS_CLAS
 gcc $flags -c $n/test/dry.c -o build/dry.o &
 wait
 wrap=
-for s in wb_act wb_launch wb_win_key wb_set_volume wb_toggle_mute wb_autostart wb_folders wb_menu wb_search wb_search_quit wb_open wb_copy wb_files_window wb_tasks_act wb_tasks_startup_set wb_tasks_service_set wb_tasks_ask wb_tasks_run wb_tasks_properties wb_tasks_admin wb_disk_admin wb_photo_do wb_photo_full wb_settings_changed explorer_taskbar hide_explorer_taskbar reserve_strips restore_taskbar; do wrap="$wrap -Wl,--wrap=$s"; done
-libs="-lsynchronization -lbcrypt -lws2_32 -lgdi32 -luser32 -lshell32 -lole32 -loleaut32 -ldwmapi -lshcore -lversion -liphlpapi -lpropsys -lshlwapi -luxtheme -luuid -lpdh -ldxgi -lntdll -lwindowscodecs"
+for s in wb_act wb_launch wb_win_key wb_power wb_set_volume wb_toggle_mute wb_autostart wb_folders wb_menu wb_search wb_search_quit wb_open wb_copy wb_files_window wb_tasks_act wb_tasks_startup_set wb_tasks_service_set wb_tasks_ask wb_tasks_run wb_tasks_properties wb_tasks_admin wb_disk_admin wb_photo_do wb_photo_full wb_settings_changed explorer_taskbar hide_explorer_taskbar reserve_strips restore_taskbar; do wrap="$wrap -Wl,--wrap=$s"; done
+libs="-lsynchronization -lbcrypt -lws2_32 -lgdi32 -luser32 -lshell32 -lole32 -loleaut32 -ldwmapi -lshcore -lversion -liphlpapi -lpropsys -lshlwapi -luxtheme -luuid -lpdh -ldxgi -lntdll -lwindowscodecs -lpowrprof -lsecur32"
 gcc -static -mwindows -o build/dry.exe build/obj/*.obj build/dry_host.o build/windows.o build/dry_tray.o build/shell.o build/index.o build/dry_search.o build/dry_frame.o build/dry_files.o build/dry_tasks.o build/dry_disk.o build/dry_photo.o build/dry_settings.o build/setup.o build/dry.o build/res.o tools/compat.ld \
     $wrap -Wl,--gc-sections -Wl,--stack,8388608 $libs 2>&1 | grep -v drectve || true
 gcc $flags -static -o build/tray_client.exe $n/test/tray_client.c -luser32 &

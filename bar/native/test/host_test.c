@@ -1,4 +1,4 @@
-// The fast way to fill a box, compared pixel by pixel with the plain formula. Then the names of the places in the left pane of Files, and the id of a window.
+// The fast way to fill a box, compared pixel by pixel with the plain formula. Then the names of the places in the left pane of Files, the id of a window, and the Windows key pressed alone.
 #include "../host.c"
 
 static uint32_t plain[64 * 48], made[64 * 48];
@@ -51,6 +51,24 @@ int main(void) {
     size_t n = wb_window_text((int64_t)(intptr_t)window, 1, id, sizeof id);
     checks++;
     if (n != 10 || memcmp(id, "Hall.Files", 10)) { failed++; printf("FAILED id of a window: %.*s\n", (int)n, id); }
+    // Start opens when the Windows key goes up, unless another key came in between or was held before.
+    static const struct { bool start, down, fresh, opens; } keys[] = {
+        { 1, 1, 1, 0 }, { 1, 1, 0, 0 }, { 1, 0, 0, 1 },                 // alone, held long enough to repeat
+        { 1, 1, 1, 0 }, { 0, 1, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 }, // Win+E
+        { 1, 1, 0, 0 }, { 1, 0, 0, 0 },                                 // Ctrl held before
+        { 1, 1, 1, 0 }, { 0, 1, 0, 0 }, { 1, 1, 1, 0 }, { 1, 0, 0, 1 }, // Win+L, whose release nobody saw, then alone
+        { 0, 1, 0, 0 }, { 1, 1, 1, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 1 }, // the last letter typed comes up late
+    };
+    for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
+        checks++;
+        if (lone_key(keys[i].start, keys[i].down, keys[i].fresh) != keys[i].opens) { failed++; printf("FAILED key %zu\n", i); }
+    }
+    // Other programs hold some of the Win+F keys.
+    bool mine = RegisterHotKey(nullptr, 1, MOD_WIN, VK_F24);
+    int key = start_hotkey(window);
+    checks++;
+    if (key < VK_F13 || key >= VK_F24) { failed++; printf("FAILED key for Start: %d\n", key); }
+    if (mine) UnregisterHotKey(nullptr, 1);
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

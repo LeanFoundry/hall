@@ -1,0 +1,118 @@
+namespace core.start
+
+fn app(i: u64) -> Option<Part> { .Some(.Line(i)) }
+fn pin(i: u64) -> Option<Part> { .Some(.Pin(i)) }
+
+fn many(n: u64) -> Vec<Line> {
+    let names: Vec<str> = []
+    for i in 0..n { names.push("App ${i}") }
+    lines(names)
+}
+
+test "apps stand in order under their letters, and digits come first" {
+    let all = lines(["paint", "Zed", "7-Zip", "Notepad", "Photos"])
+    let want: Vec<Line> = [.Letter('#'), .App(2), .Letter('N'), .App(3), .Letter('P'), .App(0), .App(4), .Letter('Z'), .App(1)]
+    assert all.len() == want.len()
+    for i in 0..want.len() { assert all[i] == want[i] }
+    let none: Vec<str> = []
+    assert lines(none).len() == 0
+}
+
+test "pins read back as written, each once" {
+    let back = parse(show(["a.b", "{1}\\cmd.exe"]))
+    assert back.len() == 2
+    assert back[1] == "{1}\\cmd.exe"
+    assert parse("a\r\n\r\na\nb").len() == 2
+}
+
+test "a dragged pin takes the other one's place, both ways" {
+    let pins: Vec<str> = ["a", "b", "c", "d"]
+    assert show(moved(pins, "a", "c")) == "b\nc\na\nd\n"
+    assert show(moved(pins, "d", "b")) == "a\nd\nb\nc\n"
+    assert show(moved(pins, "b", "b")) == "a\nb\nc\nd\n"
+}
+
+test "the first pins are the bar's, then the most used, then Hall's own" {
+    let uses: Vec<core.search.Use> = [
+        core.search.Use { count: 1, key: "shell:AppsFolder\\once" }
+        core.search.Use { count: 9, key: "C:\\file.txt" }
+        core.search.Use { count: 5, key: "shell:AppsFolder\\often" }
+        core.search.Use { count: 5, key: "shell:AppsFolder\\removed" }
+    ]
+    let pins = first(["bar", "gone"], uses, ["Hall.Files", "once", "often", "bar", "other"])
+    assert show(pins) == "bar\noften\nonce\nHall.Files\n"
+}
+
+test "parts lie inside the window and never on each other" {
+    let scales: Vec<i64> = [100, 150, 225]
+    for scale in scales {
+        let plan = layout(700, scale, 30, many(80), 1, 5)
+        for i in 0..plan.boxes.len() {
+            let a = plan.boxes[i]
+            assert a.x >= 0 && a.y >= 0 && a.x + a.width <= plan.width && a.y + a.height <= plan.height
+            for j in 0..i {
+                let b = plan.boxes[j]
+                assert a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+            }
+        }
+        assert find(plan.boxes, .Pin(0)) is .None
+        assert find(plan.boxes, .Pin(4)) is .Some(_)
+        assert find(plan.boxes, .Power) is .Some(_)
+    }
+}
+
+test "a small screen makes it lower" {
+    assert layout(2000, 100, 4, many(80), 0, 0).height == 600
+    assert layout(400, 100, 4, many(80), 0, 0).height == 400
+}
+
+test "the thumb reaches both ends" {
+    let list = many(80)
+    let last = held(999, list.len(), layout(600, 100, 0, list, 0, 0).rows)
+    let plan = layout(600, 100, 0, list, 0, last)
+    let high: i64 = 0
+    let end: i64 = 0
+    if find(plan.boxes, .Thumb) is .Some(b) {
+        high = b.height
+        end = b.y + b.height
+    }
+    let track = ROW * plan.rows.to_i64()
+    assert high > 0
+    assert end == HEAD + TITLE + track
+    assert dragged(0, high, track, list.len(), plan.rows) == 0
+    assert dragged(track - high, high, track, list.len(), plan.rows) == last
+}
+
+test "the arrows go through the pins, on to the list and back" {
+    let list = lines(["a", "b"])
+    assert step(.None, .Down, 6, list, 0, 10) == pin(0)
+    assert step(pin(0), .Right, 6, list, 0, 10) == pin(1)
+    assert step(pin(3), .Right, 6, list, 0, 10) == app(1)
+    assert step(pin(5), .Right, 6, list, 0, 10) == app(1)
+    assert step(pin(3), .Down, 6, list, 0, 10) == pin(5)
+    assert step(pin(5), .Down, 6, list, 0, 10) == .Some(.User)
+    assert step(pin(2), .Up, 6, list, 0, 10) is .None
+    assert step(app(1), .Down, 6, list, 0, 10) == app(3)
+    assert step(app(3), .Up, 6, list, 0, 10) == app(1)
+    assert step(app(1), .Up, 6, list, 0, 10) is .None
+    assert step(app(3), .Down, 6, list, 0, 10) == .Some(.Power)
+    assert step(app(3), .Left, 6, list, 0, 10) == pin(0)
+    assert step(app(1), .PageDown, 6, list, 0, 10) == app(3)
+}
+
+test "Tab visits every group, also without pins or apps" {
+    let list = lines(["a", "b"])
+    let none: Vec<Line> = []
+    let at = step(.None, .Next, 2, list, 0, 10)
+    assert at == pin(0)
+    at = step(at, .Next, 2, list, 0, 10)
+    assert at == app(1)
+    at = step(at, .Next, 2, list, 0, 10)
+    assert at == .Some(.User)
+    at = step(at, .Next, 2, list, 0, 10)
+    assert at == .Some(.Power)
+    assert step(at, .Next, 2, list, 0, 10) is .None
+    assert step(.None, .Next, 0, list, 0, 10) == app(1)
+    assert step(.None, .Next, 0, none, 0, 10) is .None
+    assert step(.Some(.Power), .Previous, 0, none, 0, 10) == .Some(.User)
+}
