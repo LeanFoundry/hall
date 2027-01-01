@@ -45,7 +45,7 @@ int main(int argc, char **) {
     PROCESS_INFORMATION child;
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     swprintf(line, MAX_PATH + 20, L"\"%ls\" busy", self);
-    if (!CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &child)) { printf("no child\n"); return 1; }
+    if (!CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS, nullptr, nullptr, &start, &child)) { printf("no child\n"); return 1; }
     CreateThread(nullptr, 0, read_always, nullptr, 0, nullptr);
     Sleep(2500);
     wb_tasks_take();
