@@ -10,7 +10,7 @@ Pictures, and an honest comparison with Windows and WinRust: [leanfoundry.github
 | --- | --- | --- |
 | ![The Start menu with pinned apps and every app by letter](docs/start.png) | ![The file manager with the Windows folder open](docs/files.png) | ![The settings window with switches for tray icons and bar items](docs/settings.png) |
 
-> **Early version.** Hall has run on one PC only, and Blood itself is a pre-alpha. Nobody has audited the code.
+> **Early version.** Blood itself is a pre-alpha, and nobody has audited the code.
 
 ## Install
 
