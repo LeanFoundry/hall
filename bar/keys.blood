@@ -35,6 +35,10 @@ fn on_shortcut(mut s: State, which: i32) needs { Host, std.sys.Env, std.sys.Fs }
         .Project => Host.open(std.bytes.of_str("DisplaySwitch.exe"), 0)
         .Magnify => Host.open(std.bytes.of_str("Magnify.exe"), 0)
         .Language => Host.next_language()
+        .Snip => Host.launch(std.bytes.of_str("Hall.Snip"), [])
+        .SnipAll => Host.launch(std.bytes.of_str("Hall.Snip whole"), [])
+        .Clipboard => toggle_view(mut s, was, .Clipboard, 0)
+        .Emoji => toggle_view(mut s, was, .Emoji, 0)
         .Desktop => if !put_away(mut s) { bring_back(mut s) }
         .Minimize => { let _ = put_away(mut s) }
         .Restore => bring_back(mut s)

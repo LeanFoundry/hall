@@ -4,9 +4,23 @@
 
 enum { PLACED, WHOLE, MINIMIZED, BACK, QUIETLY }; // as in bar/keys.blood
 
+enum { LATER = 60000 }; // ms
+static int picture_id;
+
+static void CALLBACK take_picture_key(HWND h, UINT, UINT_PTR timer, DWORD) {
+    KillTimer(h, timer);
+    RegisterHotKey(listener, picture_id, MOD_NOREPEAT, VK_SNAPSHOT);
+}
+
 // The numbers of the keys count from 1, since 0 is none.
 void wb_hotkey(int32_t id, int32_t key, int32_t mods) {
     if (!alone) return;
+    // A screenshot program that starts at sign-in gets the Print Screen key before Hall.
+    if (key == VK_SNAPSHOT && !mods) {
+        picture_id = id + 1;
+        SetTimer(nullptr, 0, LATER, take_picture_key);
+        return;
+    }
     bool again = key >= VK_LEFT && key <= VK_DOWN; // only the arrows repeat while they are held
     RegisterHotKey(listener, id + 1, (UINT)mods | (again ? 0 : MOD_NOREPEAT), (UINT)key);
 }

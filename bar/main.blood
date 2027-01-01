@@ -6,6 +6,7 @@
 /// hall --bar N  the bar itself, started by a guard; N is the taskbar state to restore, -1 without Explorer
 /// hall --search the search window and Start, started by the bar; with "show" or "start" one of them opens at once
 /// hall --files [folder]  the file manager
+/// hall --snip [whole]  a part of the screen, or all of it, as a picture
 /// hall --run   Windows' own "Run" window
 /// hall --tasks Task Manager
 /// hall --disk [X:]  what takes the room on a drive
@@ -31,6 +32,8 @@ pub fn main() -> u8 {
             search(if args.len() < 2 { 0 } else if args[1] == "start" { 2 } else if args[1] == "show" { 1 } else { 0 })
         } else if mode == "--files" {
             files(if args.len() > 1 { args[1].clone() } else { "" })
+        } else if mode == "--snip" {
+            Host.snip(args.len() > 1 && args[1] == "whole")
         } else if mode == "--run" {
             Host.tasks_run()
         } else if mode == "--tasks" {

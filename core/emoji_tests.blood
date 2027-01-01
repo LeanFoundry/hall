@@ -1,0 +1,23 @@
+namespace core.emoji
+
+test "every row is full, and nothing is there twice" {
+    let seen: Vec<str> = []
+    for i in 0..rows() {
+        let r = row(i)
+        assert r.len().to_i64() == ACROSS
+        for s in r {
+            assert s.len() > 0
+            assert !seen.contains(s)
+            seen.push(s.clone())
+        }
+    }
+}
+
+test "the pointer finds the cell, and the edges are none" {
+    assert at(12, 344, 12) == .Some(0)
+    assert at(51, 344, 12) == .Some(0)
+    assert at(52, 344, 12) == .Some(1)
+    assert at(331, 344, 12) == .Some(7)
+    assert at(332, 344, 12) is .None
+    assert at(5, 344, 12) is .None
+}

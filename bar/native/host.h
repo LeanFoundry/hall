@@ -115,6 +115,9 @@ bool lone_key(bool start, bool down, bool fresh);
 int start_hotkey(HWND h);
 void wb_search_quit(void);
 
+// clips.c
+void clips_changed(void);
+
 // session.c
 bool session_message(UINT m);
 

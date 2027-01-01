@@ -14,6 +14,11 @@ pub enum Do {
     Project
     Magnify
     Language
+    /// A part of the screen, or all of it, as a picture.
+    Snip
+    SnipAll
+    Clipboard
+    Emoji
     /// Put all windows away, or bring them back.
     Desktop
     Minimize
@@ -50,6 +55,12 @@ pub fn all() -> Vec<Key> {
         Key { vk: 0xBB, mods: WIN, act: .Magnify }
         Key { vk: 0x6B, mods: WIN, act: .Magnify }
         Key { vk: 0x20, mods: WIN, act: .Language }
+        Key { vk: 0x2C, mods: 0, act: .Snip }
+        Key { vk: 'S', mods: WIN + SHIFT, act: .Snip }
+        Key { vk: 0x2C, mods: WIN, act: .SnipAll }
+        Key { vk: 'V', mods: WIN, act: .Clipboard }
+        Key { vk: 0xBE, mods: WIN, act: .Emoji }
+        Key { vk: 0xBA, mods: WIN, act: .Emoji }
         Key { vk: 'D', mods: WIN, act: .Desktop }
         Key { vk: 'M', mods: WIN, act: .Minimize }
         Key { vk: 'M', mods: WIN + SHIFT, act: .Restore }

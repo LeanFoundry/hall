@@ -1,0 +1,37 @@
+/// The emoji to choose from, eight in a row.
+namespace core.emoji
+
+pub const ACROSS: i64 = 8
+
+const ROWS: [str; 15] = [
+    "😀 😃 😄 😁 😆 😅 😂 🤣"
+    "😊 🙂 🙃 😉 😍 🥰 😘 😋"
+    "😎 🤩 🥳 🤔 🤨 😐 🙄 😏"
+    "😴 😷 🤒 🤯 😕 😟 😮 😳"
+    "🥺 😢 😭 😱 😡 🤬 🤦 🤷"
+    "👍 👎 👌 ✌ 🤞 🤝 👏 🙌"
+    "🙏 💪 👋 👉 👈 👆 👇 👀"
+    "❤ 🧡 💛 💚 💙 💜 💔 💯"
+    "🎉 🎂 🎁 🏆 ⭐ ✨ 🔥 💥"
+    "☀ ⛅ 🌧 ⛈ ❄ 🌈 🌙 🌍"
+    "🐶 🐱 🐭 🦊 🐻 🐼 🐸 🐵"
+    "🌸 🌹 🌻 🌲 🌴 🍀 🍎 🍌"
+    "☕ 🍵 🍺 🍷 🍕 🍔 🍜 🍰"
+    "🚗 🚌 🚆 ✈ 🚀 🚲 🏠 🏢"
+    "✅ ❌ ⚠ ❓ ❗ 💡 📌 📎"
+]
+
+pub fn rows() -> u64 { ROWS.len() }
+
+pub fn row(i: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in ROWS[i].split(" ") { out.push(s.clone()) }
+    out
+}
+
+/// The one under the pointer in a row that is `width` wide with `pad` free on both sides.
+pub fn at(x: i64, width: i64, pad: i64) -> Option<u64> {
+    let cell = (width - 2 * pad) / ACROSS
+    if x < pad || x >= pad + cell * ACROSS { return .None }
+    .Some(((x - pad) / cell).to_u64())
+}

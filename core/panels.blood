@@ -8,7 +8,7 @@ pub const MARK: i64 = 44
 pub const SIDE: i64 = 44
 
 @derive(Copy, Eq, Show)
-pub enum Kind { Title, Word, Choice, Slider, Field, Note, Month }
+pub enum Kind { Title, Word, Choice, Slider, Field, Note, Month, Signs }
 
 pub fn height(kind: Kind) -> i64 {
     match kind {
@@ -19,6 +19,7 @@ pub fn height(kind: Kind) -> i64 {
         .Field => 44
         .Note => 68
         .Month => 244
+        .Signs => 40
     }
 }
 

@@ -169,6 +169,12 @@ Explorer's shortcuts belong to Hall then:
 | Win+Shift+left or right | To the next screen |
 | Win+D, Win+M, Win+Shift+M | Put all windows away, and bring them back |
 | Win+P, Win+plus, Win+space | Projector, Magnifier, next keyboard language |
+| Win+Shift+S, Print Screen | A picture of a part of the screen, for the clipboard and `Pictures\Screenshots` |
+| Win+Print Screen | The same with the whole screen |
+| Win+V | The last 25 texts you copied; click one to paste it |
+| Win+period | Emoji, in one color |
+
+Hall keeps copied texts only if Windows' clipboard history is on. They stay in memory and are gone when you sign out. Texts that a password manager marks as secret are left out. Another screenshot program that uses Print Screen keeps that key if it starts within a minute of Hall.
 
 **If the screen stays empty**, for example because `hall.exe` was moved: press Ctrl+Alt+Del, choose Task Manager, run `explorer.exe`. To undo the switch without Hall, run this in PowerShell and sign in again:
 
@@ -193,6 +199,8 @@ build/setup_test.exe          # the folder switch and "Open with", on registry k
 build/session_test.exe        # the sign-in entry and the sign-in programs, on registry keys of its own
 build/tray_test.exe           # the space for other programs' bars
 build/keys_test.exe           # placing windows for the shortcuts
+build/snip_test.exe           # pictures of the screen
+build/clips_test.exe          # the list of copied texts
 ```
 
 `core/` decides sizes, layout, grouping and settings. `bar/*.blood` is the event loop and drawing. `bar/native/` talks to Windows.

@@ -3,7 +3,7 @@ namespace bar
 
 /// What a line stands for. `Item` is the C side's own number.
 @derive(Copy, Eq)
-pub enum Act { Nothing, Master, Item(u64), Join(u64), Clear, Link(u64) }
+pub enum Act { Nothing, Master, Item(u64), Join(u64), Clear, Link(u64), History, Paste(u64), Signs(u64) }
 
 pub struct Line {
     pub kind: core.panels.Kind
@@ -49,7 +49,7 @@ pub fn no_view() -> View {
 
 const LINKS: [str; 5] = ["ms-settings:sound", "ms-settings:network", "ms-settings:powersleep", "ms-settings:notifications", "ms-settings:privacy-location"]
 
-pub fn is_view(p: Panel) -> bool { p == .Sound || p == .Network || p == .Battery || p == .Calendar }
+pub fn is_view(p: Panel) -> bool { p == .Sound || p == .Network || p == .Battery || p == .Calendar || p == .Clipboard || p == .Emoji }
 
 fn item_text(i: u64, field: i32) -> str needs { Host } {
     // A notification may be 5 KB long and carries its words near the start.
@@ -82,6 +82,8 @@ pub fn load_view(mut s: State) needs { Host } {
         .Sound => sound_lines(s)
         .Network => network_lines(mut s)
         .Battery => battery_lines(s)
+        .Clipboard => clipboard_lines()
+        .Emoji => emoji_lines()
         _ => calendar_lines()
     }
     s.view.lines = lines
@@ -203,6 +205,32 @@ fn calendar_lines() -> Vec<Line> needs { Host } {
         out.push(l)
     }
     out.push(link(3, "Notification settings"))
+    out
+}
+
+fn clipboard_lines() -> Vec<Line> needs { Host } {
+    if !Host.clips_on(-1) {
+        let on = line(.Title, .History, "Keep what I copy")
+        on.side = 0xEC12
+        return [on, line(.Word, .Nothing, "Hall then lists your last copied texts here.")]
+    }
+    let n = Host.clips().to_u64()
+    let head = line(.Title, if n > 0 { .Clear } else { .Nothing }, if n > 0 { "Clipboard" } else { "Nothing copied yet" })
+    if n > 0 { head.note = "Clear all" }
+    let out: Vec<Line> = [head]
+    for i in 0..n {
+        let buf: [u8; 512] = [0; 512]
+        let size = Host.clip(i.to_i32(), mut buf)
+        let l = line(.Choice, .Paste(i), std.text.from_utf8_lossy(buf[0..size]))
+        l.glyph = 0xE8C8
+        out.push(l)
+    }
+    out
+}
+
+fn emoji_lines() -> Vec<Line> {
+    let out: Vec<Line> = []
+    for i in 0..core.emoji.rows() { out.push(line(.Signs, .Signs(i), "")) }
     out
 }
 
@@ -342,6 +370,16 @@ pub fn draw_view(s: State) needs { Host } {
                 if on_row || on_side { symbol(PANEL, width - side, y, side, third + pad, font - 2, if on_side { c.text } else { c.dim }, l.side) }
             }
             .Month => draw_month(s, c, y, width, scale)
+            .Signs => {
+                let cell = (width - 2 * pad) / core.emoji.ACROSS
+                let signs = core.emoji.row(i)
+                let over: Option<u64> = if on_row { core.emoji.at(s.view.x, width, pad) } else { .None }
+                for k in 0..signs.len() {
+                    let x = pad + cell * k.to_i64()
+                    if over == .Some(k) { fill(PANEL, x, y, cell, h, inset, c.hover) }
+                    label(PANEL, x, y, cell, h, font + font / 2, 1, c.text, signs[k])
+                }
+            }
         }
     }
     if !field { Host.panels_field(0, 0, 0, 0, 0, 0, 0) }
@@ -480,7 +518,7 @@ pub fn on_view(mut s: State, ev: Event) needs { Host } {
             return
         }
         let at: Option<Hot> = if ev.kind == EV_LEAVE { .None } else { hot_at(s, x, y) }
-        if at == s.view.hot && s.panel != .Calendar { return }
+        if at == s.view.hot && s.panel != .Calendar && s.panel != .Emoji { return }
         s.view.hot = at
         draw_view(s)
         return
@@ -551,7 +589,20 @@ fn press(mut s: State, h: Hot) needs { Host } {
             close_panel(mut s)
             Host.open(std.bytes.of_str(LINKS[i]), 0)
         }
+        .History => {
+            let _ = Host.clips_on(1)
+            load_view(mut s)
+        }
+        .Paste(i) => {
+            close_panel(mut s)
+            Host.clip_paste(i.to_i32())
+        }
+        .Signs(i) => {
+            let scale = scale_of(s, s.panel_bar)
+            if core.emoji.at(s.view.x, core.metrics.px(core.panels.WIDTH, scale), core.metrics.px(core.panels.PAD, scale)) is .Some(k) { Host.type_text(std.bytes.of_str(core.emoji.row(i)[k])) }
+        }
         .Clear => {
+            if s.panel == .Clipboard { Host.clips_clear() }
             for l in s.view.lines { if l.kind == .Note { if l.act is .Item(i) { Host.panels_do(i.to_i32(), 3, 0) } } }
             load_view(mut s)
         }

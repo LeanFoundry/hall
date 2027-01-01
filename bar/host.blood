@@ -96,6 +96,13 @@ pub extern service Host {
     fn window_there(window: i64) -> bool = "wb_window_there"
     fn work(i: i32, mut out: BarInfo) = "wb_work"
     fn next_language() = "wb_next_language"
+    fn snip(whole: bool) = "wb_snip"
+    fn clips_on(want: i32) -> bool = "wb_clips_on"
+    fn clips() -> i32 = "wb_clips"
+    fn clip(i: i32, mut out: [u8]) -> u64 = "wb_clip"
+    fn clip_paste(i: i32) = "wb_clip_paste"
+    fn clips_clear() = "wb_clips_clear"
+    fn type_text(text: [u8]) = "wb_type"
 
     fn tray() -> i32 = "wb_tray"
     fn tray_icon(i: i32, mut out: IconInfo) = "wb_tray_icon"
