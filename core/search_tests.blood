@@ -52,6 +52,11 @@ test "a program called by its name leads, unless an app begins with it" {
     assert !leads("cmd.rs", "cmd", .None)
 }
 
+test "only programs are offered to run as administrator" {
+    assert runs("C:\\Windows\\System32\\cmd.exe") && runs("D:\\Setup.MSI") && runs("D:\\a b\\go.bat") && runs("D:\\go.cmd")
+    assert !runs("D:\\notes.txt") && !runs("D:\\cmd.exe\\readme") && !runs("D:\\exe")
+}
+
 test "scrolling keeps the selection in sight" {
     assert scroll(0, 3, 8) == 0
     assert scroll(0, 8, 8) == 1

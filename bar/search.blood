@@ -98,6 +98,13 @@ fn on_search(mut s: Search, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
             choose(mut s, 0)
         }
     }
+    if ev.kind == EV_RIGHT {
+        if row_at(s, ev) is .Some(i) {
+            s.selected = i
+            draw_search(mut s)
+            found_menu(mut s, s.left + ev.x.to_i64(), s.upper + ev.y.to_i64())
+        }
+    }
     if ev.kind == EV_WHEEL {
         let seen = rows_seen(s)
         let most = if s.rows.len() > seen { s.rows.len() - seen } else { 0 }
@@ -126,13 +133,31 @@ fn on_key(mut s: Search, key: i32, held: i64) needs { Host, std.sys.Env, std.sys
     draw_search(mut s)
 }
 
+/// The menu of the selected result.
+fn found_menu(mut s: Search, x: i64, y: i64) needs { Host, std.sys.Env, std.sys.Fs } {
+    let kind = s.rows[s.selected].kind
+    let target = s.rows[s.selected].target.clone()
+    if kind == .App {
+        if app_named(s, target) is .Some(app) { found_app_menu(mut s, app, x, y) }
+    } else if kind == .File {
+        let admin = if core.search.runs(target) { "" } else { "~" }
+        let pick = Host.menu(x.to_i32(), y.to_i32(), std.bytes.of_str("Open\n${admin}Run as administrator\nShow in folder"))
+        if pick >= 0 { choose(mut s, pick) }
+    }
+}
+
+fn app_named(s: Search, target: str) -> Option<u64> {
+    for i in 0..s.ids.len() { if target == "shell:AppsFolder\\${s.ids[i]}" { return .Some(i) } }
+    .None
+}
+
 /// `how`: 0 open, 1 as administrator, 2 show in its folder.
 fn choose(mut s: Search, how: i32) needs { Host, std.sys.Env, std.sys.Fs } {
     if s.selected >= s.rows.len() { return }
     let kind = s.rows[s.selected].kind
     let target = s.rows[s.selected].target.clone()
     if kind == .App && how == 2 {
-        for i in 0..s.ids.len() { if target == "shell:AppsFolder\\${s.ids[i]}" { return open_app(mut s, i, 2) } }
+        if app_named(s, target) is .Some(app) { open_app(mut s, app, 2) }
         return
     }
     close_search(mut s)
@@ -328,8 +353,9 @@ fn draw_search(mut s: Search) needs { Host } {
     Host.text(PANEL, 0, (height - foot).to_i32(), (width - pad).to_i32(), foot.to_i32(), small.to_i32(), 0, 2, c.dim, std.bytes.of_str(count))
     let hint = "Enter opens    Ctrl+Enter shows in folder    Ctrl+Shift+Enter runs as administrator"
     label(PANEL, pad, height - foot, z(s, 470), foot, small, 0, c.dim, hint)
-    let y = s.place.y.to_i64() + s.place.height.to_i64() / 5
-    Host.panel_show((s.place.x.to_i64() + (s.place.width.to_i64() - width) / 2).to_i32(), y.to_i32())
+    s.left = s.place.x.to_i64() + (s.place.width.to_i64() - width) / 2
+    s.upper = s.place.y.to_i64() + s.place.height.to_i64() / 5
+    Host.panel_show(s.left.to_i32(), s.upper.to_i32())
 }
 
 /// What was found, under the text field, in `room` pixels.

@@ -109,7 +109,7 @@ fn on_start(mut s: Search, ev: Event) -> bool needs { Host, std.sys.Env, std.sys
     }
     if ev.kind == EV_RIGHT {
         if part is .Some(one) { start_menu(mut s, one, s.left + ev.x.to_i64(), s.upper + ev.y.to_i64()) }
-        return true
+        return part is .Some(_) || !typing(s)
     }
     false
 }
@@ -224,7 +224,10 @@ fn start_menu(mut s: Search, part: core.start.Part, x: i64, y: i64) needs { Host
         if pick == 0 { Host.open(std.bytes.of_str("ms-settings:yourinfo"), 0) } else { Host.power(core.power.SIGN_OUT.to_i32()) }
         return
     }
-    let .Some(app) = app_of(s, part) else { return }
+    if app_of(s, part) is .Some(app) { found_app_menu(mut s, app, x, y) }
+}
+
+fn found_app_menu(mut s: Search, app: u64, x: i64, y: i64) needs { Host, std.sys.Env, std.sys.Fs } {
     let id = s.ids[app].clone()
     let pinned = s.pins.contains(id)
     let file = if app_text(app.to_i32(), 2).len() > 0 { "" } else { "~" }
@@ -239,7 +242,7 @@ fn start_menu(mut s: Search, part: core.start.Part, x: i64, y: i64) needs { Host
         } else { s.pins.push(id) }
         save_pins(mut s)
         s.at = .None
-        draw_start(mut s)
+        draw_search(mut s)
     }
     if pick == 6 {
         close_search(mut s)

@@ -83,6 +83,7 @@ Alt+Space opens one window for apps, files, folders and sums such as `(2+3)*4`. 
 | Enter | Opens the result, or copies a sum's result |
 | Ctrl+Enter | Shows the file in its folder |
 | Ctrl+Shift+Enter | Opens it as administrator; Windows asks first |
+| Right click | The same as a menu; for an app also pin and uninstall |
 
 It lists the names on all fixed drives at start, without administrator rights, and follows changes. Names only, not contents. What you opened before stands higher; `%APPDATA%\Hall\search.txt` keeps the last 200.
 

@@ -105,3 +105,9 @@ pub fn scroll(top: u64, selected: u64, rows: u64) -> u64 {
     if selected >= top + rows { return selected + 1 - rows }
     top
 }
+
+/// A file Windows can start as administrator.
+pub fn runs(path: str) -> bool {
+    let low = std.text.lower(path)
+    low.ends_with(".exe") || low.ends_with(".msi") || low.ends_with(".bat") || low.ends_with(".cmd") || low.ends_with(".lnk")
+}
