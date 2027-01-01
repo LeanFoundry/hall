@@ -34,6 +34,7 @@ bool __wrap_wb_shell_now(int32_t want) { if (want >= 0) say("shell_now", want, 0
 bool __wrap_wb_shell_ask(void) { say("shell_ask", 0, 0); return getenv("DRY_YES"); }
 int32_t __wrap_wb_setup_ask(void) { say("setup_ask", 0, 0); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
 void __wrap_wb_setup(bool want) { say("setup", want, 0); }
+void __wrap_start_entries(void) { say("start_entries", 0, 0); }
 bool __wrap_wb_guard(void) { say("guard", 0, 0); return false; }
 bool __wrap_wb_shell_begin(bool now) { say("shell_begin", now, 0); return getenv("DRY_ENDS"); }
 void __wrap_wb_shell_run(int32_t part) { say("shell_run", part, 0); }
