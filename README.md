@@ -8,7 +8,7 @@ A slim taskbar for Windows 11, with its own search window, file manager, Task Ma
 | --- | --- |
 | ![The file manager with the Windows folder open](docs/files.png) | ![The settings window with switches for tray icons and bar items](docs/settings.png) |
 
-> **Early version.** WinBlood has run on one PC, with one monitor, and Blood itself is a pre-alpha. Nobody has audited the code.
+> **Early version.** WinBlood has run on one PC only, and Blood itself is a pre-alpha. Nobody has audited the code.
 
 ## Install
 
