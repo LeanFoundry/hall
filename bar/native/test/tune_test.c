@@ -5,6 +5,7 @@
 #define USER_ROOT L"Software\\HallTest\\"
 #define MACHINE_ROOT L"SOFTWARE\\HallTest\\"
 #define NETWORK HKEY_LOCAL_MACHINE, MACHINE_ROOT
+#define INDEX_SERVICE "HallTestService"
 #define AI_SERVICES { "HallTestService", 3 }
 #define END_IDLE false // the real Edge and search window stay
 #include "../tune.c"
@@ -31,6 +32,28 @@ static void artificial(void) {
     check(!wb_tune_rule_set(AI, false) && !wb_tune_rule_set(AI, false) && wb_tune_rule(AI) == 0, "off again, and twice is no failure");
     check(!wb_tune_rule_set(AI, true) && wb_tune_rule(AI) == 1 && state() == 5, "AI on, its service as before");
     check(rule(copilot, L"TurnOffWindowsCopilot") == 1 && rule(ai, L"AllowRecallEnablement") == 1 && rule(ai, L"DisableClickToDo") == 99, "every rule as it was before");
+}
+
+// Needs the test's service.
+static void searches(SC_HANDLE one) {
+    set_start_type(one, 5);
+    wb_tune_searches(false);
+    check(wb_tune_rule(SEARCH) == 0 && state() == 4, "Hall Shell switches both searches off");
+    wb_tune_searches(false);
+    wb_tune_searches(true);
+    check(wb_tune_rule(SEARCH) == 1 && state() == 5, "and on again without it, also after two times off");
+    check(rule(KEPT, L"ShellSearch") == 99, "no note stays");
+    wb_tune_service_set(SERVICE, false, 5);
+    wb_tune_searches(false);
+    check(wb_tune_rule(SEARCH) == 0 && state() == 4, "the other one off");
+    wb_tune_searches(true);
+    check(wb_tune_rule(SEARCH) == 1 && state() == 4, "what the user had switched off stays off");
+    wb_tune_rule_set(SEARCH, false);
+    wb_tune_searches(false);
+    wb_tune_searches(true);
+    check(wb_tune_rule(SEARCH) == 0 && state() == 4 && rule(KEPT, L"ShellSearch") == 99, "also when that was both");
+    wb_tune_rule_set(SEARCH, true);
+    wb_tune_service_set(SERVICE, true, 5);
 }
 
 static void policies(void) {
@@ -91,6 +114,7 @@ static void services(SC_HANDLE all) {
     set_start_type(one, SERVICE_DISABLED);
     check(!wb_tune_service_set(SERVICE, true, 5) && state() == 5, "without a note Windows' usual way counts");
     artificial();
+    searches(one);
     DeleteService(one);
     CloseServiceHandle(one);
 }

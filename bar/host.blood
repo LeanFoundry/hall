@@ -271,6 +271,7 @@ pub extern service Host {
     fn tune_shield_set(which: i32, on: bool) -> i32 = "wb_tune_shield_set"
     fn tune_rule(which: i32) -> i32 = "wb_tune_rule"
     fn tune_rule_set(which: i32, on: bool) -> i32 = "wb_tune_rule_set"
+    fn tune_searches(on: bool) = "wb_tune_searches"
     fn tune_admin(what: i32) -> bool = "wb_tune_admin"
     fn tune_ask(text: [u8], choice: bool) -> bool = "wb_tune_ask"
 

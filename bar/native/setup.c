@@ -172,6 +172,7 @@ static void setup_entries(bool want) {
     if (!want || folders) wb_folders(want);
     if (shell) wb_shell_entry(1);
     if (shell && !want) wb_shell_entry(0);
+    if (shell) wb_tune_searches(!want);
     if (!want || starts) wb_autostart(want);
 }
 
@@ -191,7 +192,7 @@ int32_t wb_setup_ask(void) {
     bool tuned = holds(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Hall\\Tuning") || holds(HKEY_CURRENT_USER, L"Software\\Hall\\RecycleBin")
         || RegGetValueW(HKEY_CURRENT_USER, L"Software\\Hall", L"PlanBefore", RRF_RT_REG_BINARY, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
     swprintf(text, MAX_PATH + 300, L"This program: %ls%ls", self,
-        tuned ? L"\n\nHall Tuning has switched things off in Windows. They stay off after uninstalling: to have them back, switch them on there first." : L"");
+        tuned ? L"\n\nWhat you switched off in Hall Tuning stays off in Windows after uninstalling. To have it back, switch it on there first." : L"");
     const TASKDIALOG_BUTTON buttons[] = {
         { 101, L"Install or update\nAdds Hall to the Start menu and to \"Open with\", and opens the web page that explains each entry. Keep the program where it is now." },
         { 102, L"Uninstall\nCloses Hall, brings back Windows' taskbar, and removes Hall from the Start menu, \"Open with\", folders and the sign-in." } };

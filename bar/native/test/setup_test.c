@@ -11,11 +11,13 @@ static HRESULT test_folder(const GUID *, DWORD, HANDLE, wchar_t **out) {
 }
 #define SHGetKnownFolderPath test_folder
 #define SHChangeNotify(...) ((void)0)
-static int starts = -1, shell = -1;
+static int starts = -1, shell = -1, searches = -1;
 #define wb_autostart test_autostart
 #define wb_shell_entry test_shell_entry
+#define wb_tune_searches test_searches
 static bool test_autostart(int32_t want) { if (want >= 0) starts = want; return starts == 1; }
 static bool test_shell_entry(int32_t want) { if (want >= 0) shell = want; return shell == 1; }
+static void test_searches(bool on) { searches = on; }
 bool wb_close_running(void) { return false; }
 bool wb_guard(void) { return true; }
 #define RUN L"Software\\HallTest\\Run"
@@ -75,7 +77,7 @@ int main(void) {
         check(GetFileAttributesW(link) != INVALID_FILE_ATTRIBUTES, "a Start menu entry");
     }
     check(there(open), "installing offers the photo viewer");
-    check(!there(home) && starts == -1 && shell == -1, "installing switches nothing on");
+    check(!there(home) && starts == -1 && shell == -1 && searches == -1, "installing switches nothing on");
     RegSetKeyValueW(HKEY_CURRENT_USER, home, nullptr, REG_SZ, old, (DWORD)(wcslen(old) + 1) * 2);
     RegSetKeyValueW(HKEY_CURRENT_USER, RUN, L"Hall", REG_SZ, L"old", 8);
     RegSetKeyValueW(HKEY_CURRENT_USER, SHELL_KEY, L"Shell", REG_SZ, L"\"C:\\Old\\hall.exe\" --shell", 52);
@@ -83,6 +85,7 @@ int main(void) {
     size = sizeof value;
     RegGetValueW(HKEY_CURRENT_USER, home, nullptr, RRF_RT_REG_SZ, nullptr, value, &size);
     check(wcsstr(value, self) && starts == 1 && shell == 1, "what was on follows the program to its new place");
+    check(searches == 0, "Hall Shell does without Windows' searches");
     RegSetKeyValueW(HKEY_CURRENT_USER, home, nullptr, REG_SZ, old, (DWORD)(wcslen(old) + 1) * 2);
     RegSetKeyValueW(HKEY_CURRENT_USER, png, L"Other.Viewer", REG_SZ, L"", 2);
     setup_entries(false);
@@ -92,16 +95,17 @@ int main(void) {
     }
     check(!there(home), "folders go back to Explorer, also from an older place");
     check(!starts && !shell, "nothing starts at sign-in");
+    check(searches == 1, "Windows' searches are back");
     check(!there(L"Software\\HallTest\\Hall.Photo"), "no photo viewer stays");
     check(!there(L"Software\\HallTest\\.jpg"), "no empty key of a picture stays");
     check(RegGetValueW(HKEY_CURRENT_USER, png, L"Hall.Photo", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) != ERROR_SUCCESS, "no longer offered for a picture");
     check(RegGetValueW(HKEY_CURRENT_USER, png, L"Other.Viewer", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS, "the other programs stay");
     RegSetKeyValueW(HKEY_CURRENT_USER, SHELL_KEY, L"Shell", REG_SZ, L"other.exe", 20);
-    starts = shell = -1;
+    starts = shell = searches = -1;
     setup_entries(true);
     check(shell == -1, "another shell stays");
     setup_entries(false);
-    check(shell == -1, "also when Hall goes");
+    check(shell == -1 && searches == -1, "also when Hall goes");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTest");
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;

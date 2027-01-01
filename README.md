@@ -186,7 +186,7 @@ Hall can draw the desktop as well: the picture you chose in Windows for each scr
 Hall can take the place of Explorer, which draws the taskbar, the desktop and the Start menu in Windows. Two switches in the settings do it:
 
 - **Run without Explorer now** ends Explorer, and with it its folder windows and the windows of Store apps such as Windows' settings. Your other programs stay open. Switched off, Explorer comes back with Hall's bar over it.
-- **Replace Explorer from the next sign-in** makes Hall your account's shell. Hall then starts your sign-in programs too, those you switched off in Task Manager left out. Other accounts on the PC keep Explorer.
+- **Replace Explorer from the next sign-in** makes Hall your account's shell. Hall then starts your sign-in programs too, those you switched off in Task Manager left out. Other accounts on the PC keep Explorer. Hall has its own search, so this also switches off the **Windows Search window** and the **Windows Search index** in Hall Tuning, for everyone on the PC. Windows asks for an administrator; after a No they stay on. Switched off, or when Hall is uninstalled, what Hall had switched off comes back.
 
 If a part of Hall fails, Hall starts it again. After the third time in a row Explorer comes back by itself, also for the next sign-in. Quitting Hall brings Explorer back until the next sign-in.
 

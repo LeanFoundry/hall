@@ -95,6 +95,7 @@ fn change_option(mut s: Options, part: core.settings.Part) needs { Host, std.sys
         let _ = Host.folders(if s.folders { 0 } else { 1 })
     } else if part == .Shell {
         let _ = Host.shell_entry(if s.shell { 0 } else { 1 })
+        Host.tune_searches(s.shell)
     } else if part == .Alone {
         // The switch moves when the change is done: the window looks once a second.
         if s.alone || Host.shell_ask() { let _ = Host.shell_now(if s.alone { 0 } else { 1 }) }

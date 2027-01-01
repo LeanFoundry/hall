@@ -103,6 +103,7 @@ bool wb_close_running(void);
 bool wb_guard(void);
 bool wb_autostart(int32_t want);
 bool wb_shell_entry(int32_t want);
+void wb_tune_searches(bool on);
 
 // photo.c
 extern const wchar_t *const photo_kinds[]; // ends with a null

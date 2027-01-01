@@ -79,6 +79,7 @@ int32_t __wrap_wb_tune_space_set(int32_t which, bool on) { say("tune_space", whi
 int32_t __wrap_wb_tune_shield_set(int32_t which, bool on) { say("tune_shield", which, on); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
 int32_t __wrap_wb_tune_rule_set(int32_t which, bool on) { say("tune_rule", which, on); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
 bool __wrap_wb_tune_ask(const uint8_t *text, size_t n, bool) { fprintf(stderr, "ask %.*s\n", (int)n, text); fflush(stderr); return getenv("DRY_YES"); }
+void __wrap_wb_tune_searches(bool on) { say("tune_searches", on, 0); }
 bool __wrap_wb_tune_admin(int32_t what) { if (what >= 0) say("tune_admin", what, 0); return false; }
 int32_t __wrap_wb_photo_do(int32_t i, int32_t what) { say("photo_do", i, what); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
 void __wrap_wb_photo_full(bool on) { say("photo_full", on, 0); }

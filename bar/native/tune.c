@@ -18,6 +18,7 @@
 #define USER_ROOT L""
 #define MACHINE_ROOT L""
 #define NETWORK HKEY_USERS, L"S-1-5-20\\" // the account of Windows' network services
+#define INDEX_SERVICE "WSearch"
 #define AI_SERVICES { "WSAIFabricSvc", 2 }, { "AarSvc", 3 } // and how Windows starts them
 #define END_IDLE true
 #endif
@@ -621,6 +622,28 @@ int32_t wb_tune_rule_set(int32_t which, bool on) {
     }
     for (size_t i = 0; END_IDLE && !on && i < sizeof idle / sizeof *idle; i++) if (idle[i].which == which) end_idle(idle[i].name);
     return code ? code : wb_tune_rule(which) == on ? 0 : 2;
+}
+
+// Hall Shell has its own search. False switches Windows' search window and index off, and notes which of them that was; true switches those on again.
+// Windows asks the user for an administrator when there is something to do. After a No they stay as they are.
+void wb_tune_searches(bool on) {
+    enum { WINDOW = 1, INDEX = 2, LATE = 5 };
+    const uint8_t *index = (const uint8_t *)INDEX_SERVICE;
+    size_t n = sizeof INDEX_SERVICE - 1;
+    int state = wb_tune_service(index, n);
+    DWORD noted = number(HKEY_LOCAL_MACHINE, KEPT, L"ShellSearch", 0);
+    DWORD due = on ? noted : (allowed(SEARCH) ? WINDOW : 0) | (state >= 0 && (state & 7) != SERVICE_DISABLED ? INDEX : 0);
+    if (!due) return;
+    if (!as_admin(nullptr)) {
+        wchar_t self[MAX_PATH];
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        ShellExecuteW(window, L"runas", self, on ? L"--searches on" : L"--searches off", nullptr, SW_HIDE);
+        return;
+    }
+    if (!on && put(HKEY_LOCAL_MACHINE, KEPT, L"ShellSearch", noted | due)) return;
+    if (due & WINDOW) wb_tune_rule_set(SEARCH, on);
+    if (due & INDEX) wb_tune_service_set(index, n, on, LATE);
+    if (on) drop(KEPT, L"ShellSearch");
 }
 
 // ---------------------------------------------------------------- the window
