@@ -16,6 +16,10 @@ int32_t __wrap_wb_menu(int32_t, int32_t, const uint8_t *text, size_t n) {
     const char *pick = getenv("DRY_PICK");
     return pick ? atoi(pick) : -1;
 }
+void __wrap_wb_search(bool show) { say("search", show, 0); }
+void __wrap_wb_search_quit(void) { say("search_quit", 0, 0); }
+void __wrap_wb_open(const uint8_t *target, size_t n, int32_t how) { fprintf(stderr, "open %d %.*s\n", how, (int)n, target); fflush(stderr); }
+void __wrap_wb_copy(const uint8_t *text, size_t n) { fprintf(stderr, "copy %.*s\n", (int)n, text); fflush(stderr); }
 HWND __wrap_explorer_taskbar(void) { return nullptr; }
 void __wrap_hide_explorer_taskbar(void) {}
 void __wrap_reserve_strips(void) {}
@@ -23,5 +27,9 @@ void __wrap_restore_taskbar(int state) { say("restore", state, 0); }
 // The real pointer is somewhere else, so Windows would report at once that it left the bar.
 BOOL dry_track(TRACKMOUSEEVENT *) { return TRUE; }
 BOOL dry_broadcast(HWND, UINT, WPARAM, LPARAM) { say("broadcast", 0, 0); return TRUE; }
+// The search window must not take the keyboard from the person at the PC, nor Alt+Space.
+BOOL dry_front(HWND) { return TRUE; }
+HWND dry_focus(HWND) { return nullptr; }
+BOOL dry_hotkey(HWND, int, UINT, UINT) { return TRUE; }
 // The renamed functions are still declared as imports from a DLL.
-void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast;
+void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_dry_front = dry_front, *__imp_dry_focus = dry_focus, *__imp_dry_hotkey = dry_hotkey;

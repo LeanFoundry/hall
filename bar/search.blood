@@ -1,0 +1,300 @@
+/// winblood --search: one window for apps, files, folders and sums. Alt+Space opens and closes it.
+namespace bar
+
+const ROWS: u64 = 8
+const FOUND: u64 = 50
+
+const KEY_ENTER: i32 = 13
+const KEY_ESCAPE: i32 = 27
+const KEY_PAGE_UP: i32 = 33
+const KEY_PAGE_DOWN: i32 = 34
+const KEY_UP: i32 = 38
+const KEY_DOWN: i32 = 40
+
+@derive(Copy, Eq)
+enum Kind { Sum, App, File }
+
+/// `target` is what opens: a sum's result, `shell:AppsFolder\id`, or a path.
+struct Row { kind: Kind, name: str, detail: str, target: str, icon: i64 }
+
+struct Search {
+    open: bool, place: BarInfo, theme: Theme, query: str, rows: Vec<Row>, top: u64, selected: u64
+    uses: Vec<core.search.Use>, files: i32, busy: bool, mouse_x: i32, mouse_y: i32
+}
+
+fn uses_file() -> str needs { std.sys.Env } { "${folder()}\\search.txt" }
+
+fn search(show: bool) needs { Host, std.sys.Env, std.sys.Fs } {
+    if !Host.search_start(24) {
+        if show { Host.search(true) }
+        return
+    }
+    let text = std.sys.Fs.read_text(uses_file()) catch { _ => "" }
+    let s = Search {
+        open: false, place: BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 100 }, theme: Theme { light: 0, accent: 0xFF0078D4 }
+        query: "", rows: [], top: 0, selected: 0, uses: core.search.parse_uses(text), files: 0, busy: true, mouse_x: -1, mouse_y: -1
+    }
+    if show { open_search(mut s) }
+    loop {
+        let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+        if !Host.next(mut ev, if s.open && s.busy { 500 } else { 60000 }) {
+            if s.open && s.busy { look(mut s, false) }
+            continue
+        }
+        if ev.kind == EV_QUIT { return }
+        on_search(mut s, ev)
+    }
+}
+
+fn on_search(mut s: Search, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
+    if ev.kind == EV_HOTKEY {
+        if s.open && ev.data == 0 { close_search(mut s) } else { open_search(mut s) }
+        return
+    }
+    if !s.open { return }
+    if ev.kind == EV_BLUR { close_search(mut s) }
+    if ev.kind == EV_TEXT { look(mut s, true) }
+    if ev.kind == EV_READY { look(mut s, false) }
+    if ev.kind == EV_KEY { on_key(mut s, ev.x, ev.data) }
+    if ev.kind == EV_MOVE {
+        // The window may open, or its rows may change, under a pointer that does not move.
+        let moved = s.mouse_x >= 0 && (ev.x != s.mouse_x || ev.y != s.mouse_y)
+        s.mouse_x = ev.x
+        s.mouse_y = ev.y
+        if moved && row_at(s, ev) is .Some(i) {
+            if i != s.selected {
+                s.selected = i
+                draw_search(mut s)
+            }
+        }
+    }
+    if ev.kind == EV_UP {
+        if row_at(s, ev) is .Some(i) {
+            s.selected = i
+            choose(mut s, 0)
+        }
+    }
+    if ev.kind == EV_WHEEL {
+        let most = if s.rows.len() > ROWS { s.rows.len() - ROWS } else { 0 }
+        if ev.data > 0 { s.top = if s.top > 2 { s.top - 2 } else { 0 } } else { s.top = if s.top + 2 < most { s.top + 2 } else { most } }
+        draw_search(mut s)
+    }
+}
+
+fn on_key(mut s: Search, key: i32, held: i64) needs { Host, std.sys.Env, std.sys.Fs } {
+    if key == KEY_ESCAPE {
+        close_search(mut s)
+        return
+    }
+    if s.rows.len() == 0 { return }
+    let last = s.rows.len() - 1
+    if key == KEY_ENTER {
+        choose(mut s, if held == 3 { 1 } else if held == 1 { 2 } else { 0 })
+        return
+    }
+    if key == KEY_DOWN { s.selected = if s.selected == last { 0 } else { s.selected + 1 } }
+    if key == KEY_UP { s.selected = if s.selected == 0 { last } else { s.selected - 1 } }
+    if key == KEY_PAGE_DOWN { s.selected = if s.selected + ROWS > last { last } else { s.selected + ROWS } }
+    if key == KEY_PAGE_UP { s.selected = if s.selected < ROWS { 0 } else { s.selected - ROWS } }
+    s.top = core.search.scroll(s.top, s.selected, ROWS)
+    draw_search(mut s)
+}
+
+/// `how`: 0 open, 1 as administrator, 2 show in its folder.
+fn choose(mut s: Search, how: i32) needs { Host, std.sys.Env, std.sys.Fs } {
+    if s.selected >= s.rows.len() { return }
+    let kind = s.rows[s.selected].kind
+    let target = s.rows[s.selected].target.clone()
+    if kind == .App && how == 2 { return }
+    close_search(mut s)
+    if kind == .Sum {
+        Host.copy(std.bytes.of_str(target))
+        return
+    }
+    s.uses = core.search.used(s.uses, target)
+    // Without the file only the order of results is lost.
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(uses_file(), core.search.show_uses(s.uses)) catch { _ => {} }
+    Host.open(std.bytes.of_str(target), how)
+}
+
+fn close_search(mut s: Search) needs { Host } {
+    s.open = false
+    s.rows = []
+    Host.panel_hide()
+}
+
+fn open_search(mut s: Search) needs { Host } {
+    Host.search_place(mut s.place)
+    Host.theme(mut s.theme)
+    s.query = ""
+    s.rows = []
+    s.top = 0
+    s.selected = 0
+    s.mouse_x = -1
+    s.open = true
+    s.files = Host.file_count(mut s.busy)
+    let c = colors(s.theme)
+    let size = z(s, 18)
+    let height = z(s, 26)
+    Host.search_field(z(s, 46).to_i32(), ((z(s, 48) - height) / 2).to_i32(), z(s, 578).to_i32(), height.to_i32(), size.to_i32(), c.text, c.back)
+    draw_search(mut s)
+    Host.search_focus()
+}
+
+fn z(s: Search, v: i64) -> i64 { (v * s.place.scale.to_i64() + 50) / 100 }
+
+fn row_at(s: Search, ev: Event) -> Option<u64> {
+    let y = ev.y.to_i64() - z(s, 48)
+    if y < 0 { return .None }
+    let i = (y / z(s, 40)).to_u64()
+    if i >= ROWS || s.top + i >= s.rows.len() { return .None }
+    .Some(s.top + i)
+}
+
+// ---------------------------------------------------------------- finding
+
+fn app_text(i: i32, what: i32) -> str needs { Host } {
+    let buf: [u8; 1024] = [0; 1024]
+    let n = Host.app(i, what, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+fn file_row(path: str) -> Row {
+    let cut: u64 = 0
+    let bytes = std.bytes.of_str(path)
+    for i in 0..bytes.len() { if bytes[i] == '\\' { cut = i } }
+    if cut + 1 >= bytes.len() { return Row { kind: .File, name: path.clone(), detail: "", target: path.clone(), icon: 0 } }
+    Row {
+        kind: .File, name: std.text.from_utf8_lossy(bytes[cut + 1..bytes.len()]), detail: std.text.from_utf8_lossy(bytes[0..cut])
+        target: path.clone(), icon: 0
+    }
+}
+
+fn listed(rows: [Row], target: str) -> bool {
+    for r in rows { if r.target == target { return true } }
+    false
+}
+
+struct Ranked { order: i64, app: i32 }
+
+/// `fresh`: the text changed, so the selection starts at the top again.
+fn look(mut s: Search, fresh: bool) needs { Host } {
+    let buf: [u8; 1024] = [0; 1024]
+    let n = Host.search_text(mut buf)
+    s.query = std.text.from_utf8_lossy(buf[0..n])
+    let rows: Vec<Row> = []
+    if core.calc.answer(s.query) is .Some(sum) {
+        rows.push(Row { kind: .Sum, name: "= ${sum}", detail: "Enter copies the result", target: sum.clone(), icon: 0 })
+    }
+    let best: Vec<Ranked> = []
+    for i in 0..Host.apps() {
+        let name = app_text(i, 0)
+        let fit = core.search.fit(name, s.query)
+        if fit < 0 { continue }
+        let uses = core.search.count_of(s.uses, "shell:AppsFolder\\${app_text(i, 1)}")
+        best.push(Ranked { order: core.search.order(fit, uses, name.len()), app: i })
+    }
+    best.sort_by({ a, b => a.order.cmp(b.order) })
+    let words = ""
+    for w in core.search.words(s.query) {
+        if words.len() > 0 { words.push(" ") }
+        words.push(w)
+    }
+    let ids: [u32; 50] = [0; 50]
+    let found = Host.files(std.bytes.of_str(words), mut ids)
+    let path: [u8; 4096] = [0; 4096]
+    if found > 0 {
+        let size = Host.file(ids[0], mut path)
+        let row = file_row(std.text.from_utf8_lossy(path[0..size]))
+        let first: Option<i64> = if best.len() > 0 { .Some(best[0].order) } else { .None }
+        if core.search.leads(row.name, s.query, first) { rows.push(row) }
+    }
+    for i in 0..best.len() {
+        if i == 5 { break }
+        let app = best[i].app
+        rows.push(Row { kind: .App, name: app_text(app, 0), detail: "App", target: "shell:AppsFolder\\${app_text(app, 1)}", icon: Host.app_image(app) })
+    }
+    let apps = rows.len()
+    // Files opened from here before come first.
+    for u in s.uses {
+        if u.key.starts_with("shell:") || rows.len() >= apps + 3 { continue }
+        let row = file_row(u.key)
+        if core.search.fit(row.name, s.query) >= 0 && Host.exists(std.bytes.of_str(u.key)) && !listed(rows, row.target) { rows.push(row) }
+    }
+    for i in 0..found.to_u64() {
+        if rows.len() >= FOUND { break }
+        let size = Host.file(ids[i], mut path)
+        if size == 0 { continue }
+        let row = file_row(std.text.from_utf8_lossy(path[0..size]))
+        if !listed(rows, row.target) { rows.push(row) }
+    }
+    s.rows = rows
+    if fresh {
+        s.selected = 0
+        s.top = 0
+    } else if s.selected >= s.rows.len() {
+        s.selected = if s.rows.len() == 0 { 0 } else { s.rows.len() - 1 }
+        s.top = core.search.scroll(s.top, s.selected, ROWS)
+    }
+    s.files = Host.file_count(mut s.busy)
+    draw_search(mut s)
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn thousands(n: i64) -> str {
+    if n < 1000 { return "${n}" }
+    let rest = n % 1000
+    "${thousands(n / 1000)},${if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }}${rest}"
+}
+
+fn draw_search(mut s: Search) needs { Host } {
+    let c = colors(s.theme)
+    let width = z(s, 640)
+    let head = z(s, 48)
+    let line = z(s, 40)
+    let foot = z(s, 26)
+    let pad = z(s, 14)
+    let shown = if s.rows.len() > ROWS { ROWS } else { s.rows.len() }
+    let empty = shown == 0 && s.query.trim().len() > 0
+    let list = line * (if empty { 1 } else { shown.to_i64() })
+    let height = head + list + foot
+    Host.panel_size(width.to_i32(), height.to_i32())
+    fill(PANEL, 0, 0, width, height, 0, c.back)
+    symbol(PANEL, pad, 0, z(s, 20), head, z(s, 16), c.dim, 0xE721)
+    if list > 0 { fill(PANEL, 0, head - 1, width, 1, 0, c.active) }
+    if empty {
+        let text = if s.busy { "Nothing found yet" } else { "Nothing found" }
+        label(PANEL, 0, head, width, line, z(s, 13), 1, c.dim, text)
+    }
+    for i in 0..shown {
+        let at = s.top + i
+        let y = head + line * i.to_i64()
+        if at == s.selected { fill(PANEL, z(s, 4), y + z(s, 2), width - z(s, 8), line - z(s, 4), z(s, 5), c.active) }
+        let icon = z(s, 24)
+        let top = y + (line - icon) / 2
+        if s.rows[at].kind == .Sum {
+            symbol(PANEL, pad, y, icon, line, z(s, 18), c.text, 0xE8EF)
+        } else {
+            if s.rows[at].kind == .File && s.rows[at].icon == 0 { s.rows[at].icon = Host.file_image(std.bytes.of_str(s.rows[at].target)) }
+            Host.icon(PANEL, pad.to_i32(), top.to_i32(), icon.to_i32(), s.rows[at].icon)
+        }
+        let x = pad + icon + z(s, 12)
+        let room = width - x - pad
+        let size = z(s, 14)
+        let long = Host.measure(size.to_i32(), 0, std.bytes.of_str(s.rows[at].name)).to_i64() + 2
+        // A long name leaves a third of the line for its folder.
+        let name = if long > room * 2 / 3 { room * 2 / 3 } else { long }
+        label(PANEL, x, y, name, line, size, 0, c.text, s.rows[at].name)
+        label(PANEL, x + name + z(s, 10), y + 1, room - name - z(s, 10), line, z(s, 12), 0, c.dim, s.rows[at].detail)
+    }
+    fill(PANEL, 0, height - foot, width, foot, 0, c.hover)
+    let small = z(s, 11)
+    let count = if s.busy { "Listing files: ${thousands(s.files.to_i64())}" } else { "${thousands(s.files.to_i64())} files and folders" }
+    Host.text(PANEL, 0, (height - foot).to_i32(), (width - pad).to_i32(), foot.to_i32(), small.to_i32(), 0, 2, c.dim, std.bytes.of_str(count))
+    let hint = "Enter opens    Ctrl+Enter shows in folder    Ctrl+Shift+Enter runs as administrator"
+    label(PANEL, pad, height - foot, z(s, 470), foot, small, 0, c.dim, hint)
+    let y = s.place.y.to_i64() + s.place.height.to_i64() / 5
+    Host.panel_show((s.place.x.to_i64() + (s.place.width.to_i64() - width) / 2).to_i32(), y.to_i32())
+}

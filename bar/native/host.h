@@ -34,7 +34,8 @@ typedef struct {
 } Bar;
 
 enum {
-    EV_TICK, EV_QUIT, EV_WINDOWS, EV_TRAY, EV_SCREEN, EV_MOVE, EV_LEAVE, EV_DOWN, EV_UP, EV_RIGHT, EV_MIDDLE, EV_WHEEL, EV_FLASH
+    EV_TICK, EV_QUIT, EV_WINDOWS, EV_TRAY, EV_SCREEN, EV_MOVE, EV_LEAVE, EV_DOWN, EV_UP, EV_RIGHT, EV_MIDDLE, EV_WHEEL, EV_FLASH,
+    EV_HOTKEY, EV_TEXT, EV_KEY, EV_BLUR, EV_READY
 };
 
 extern Surface surfaces[SURFACES];
@@ -46,6 +47,8 @@ extern bool windows_dirty, tray_dirty;
 void emit(int kind, int surface, int x, int y, int64_t data);
 size_t narrow(const wchar_t *from, uint8_t *to, size_t cap);
 void widen(const uint8_t *from, size_t len, wchar_t *to, int cap);
+LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp);
+COLORREF gdi(uint32_t color);
 void process_path(DWORD pid, wchar_t *out, DWORD cap);
 
 // shell.c
@@ -62,4 +65,5 @@ void tray_stop(void);
 // windows.c
 void windows_start(HWND listener);
 bool windows_message(UINT message, WPARAM wp, LPARAM lp);
+HICON item_icon(const wchar_t *path, int size);
 HICON app_icon(const wchar_t *key, const wchar_t *exe, int size);

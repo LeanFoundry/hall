@@ -66,7 +66,7 @@ static void present(Surface *s, HDC to) {
     if (s->dc) BitBlt(to, 0, 0, s->width, s->height, s->dc, 0, 0, SRCCOPY);
 }
 
-static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     int s = surface_of(h);
     int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
     switch (m) {
@@ -326,7 +326,7 @@ static HFONT font(int size, int face) {
     return f;
 }
 
-static COLORREF gdi(uint32_t c) { return RGB(c >> 16 & 255, c >> 8 & 255, c & 255); }
+COLORREF gdi(uint32_t c) { return RGB(c >> 16 & 255, c >> 8 & 255, c & 255); }
 
 // `align`: 0 left, 1 center, 2 right.
 void wb_text(int32_t s, int32_t x, int32_t y, int32_t w, int32_t h, int32_t size, int32_t face, int32_t align, uint32_t color,

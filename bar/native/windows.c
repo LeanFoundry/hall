@@ -184,8 +184,9 @@ size_t wb_window_text(int64_t window, int32_t field, uint8_t *out, size_t cap) {
 
 // ---------------------------------------------------------------- icons
 
-static HICON item_icon(const wchar_t *key, int size) {
-    IShellItem *item = app_item(key);
+HICON item_icon(const wchar_t *path, int size) {
+    IShellItem *item = nullptr;
+    SHCreateItemFromParsingName(path, nullptr, &IID_IShellItem, (void **)&item);
     IShellItemImageFactory *factory = nullptr;
     HBITMAP color = nullptr;
     HICON icon = nullptr;
@@ -215,7 +216,12 @@ HICON app_icon(const wchar_t *key, const wchar_t *exe, int size) {
     if (!a) ExitProcess(3);
     lstrcpynW(a->key, key, MAX_PATH);
     a->size = size;
-    if (packaged(key)) a->icon = item_icon(key, size);
+    // Without a program file the key is an id from the apps folder.
+    if (packaged(key) || !exe[0]) {
+        wchar_t path[MAX_PATH + 32];
+        swprintf(path, MAX_PATH + 32, L"shell:AppsFolder\\%ls", key);
+        a->icon = item_icon(path, size);
+    }
     if (!a->icon && exe[0]) PrivateExtractIconsW(exe, 0, size, size, &a->icon, nullptr, 1, 0);
     if (!a->icon) a->icon = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
     a->next = apps;

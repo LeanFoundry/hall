@@ -3,6 +3,7 @@
 /// winblood          a preview above the taskbar in use: changes nothing else
 /// winblood --live   the guard: runs the bar in place of the Windows taskbar and puts that back at the end
 /// winblood --bar N  the bar itself, started by the guard; N is the taskbar state to restore
+/// winblood --search the search window, started by the bar; with "show" it opens at once
 /// winblood --quit   closes the running bar
 namespace bar
 
@@ -17,6 +18,8 @@ pub fn main() -> u8 {
         if mode == "--bar" {
             let state = if args.len() > 1 { std.num.parse_i64(args[1]) ?? 2 } else { 2 }
             run(true, state.to_i32())
+        } else if mode == "--search" {
+            search(args.len() > 1 && args[1] == "show")
         } else if mode == "--quit" {
             if !Host.close_running() { Host.say(std.bytes.of_str("WinBlood is not running.")) }
         } else {
@@ -45,6 +48,7 @@ fn guard() -> u8 needs { Host } {
             if code != 0 && code != 1 && code != 0xFFFFFFFF {
                 Host.say(std.bytes.of_str("WinBlood stopped working several times (code ${code}). The Windows taskbar is back."))
             }
+            Host.search_quit()
             return 0
         }
         restarts += 1
@@ -67,6 +71,7 @@ fn run(live: bool, state: i32) needs { Host, std.sys.Env, std.sys.Fs } {
     }
     load_status(mut s)
     load_bars(mut s)
+    if live { Host.search(false) }
     loop {
         if Host.now() - s.checked >= 1000 { load_status(mut s) }
         settle(mut s)
@@ -360,7 +365,7 @@ fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs 
     if programs.len() == 0 { items.push("\n\t~${if s.live { "No icons yet" } else { "Not in the preview" }}") }
     for i in 0..programs.len() { items.push("\n\t${if i < on_bar { "*" } else { "" }}${programs[i]}") }
     let after: i64 = 8 + (if programs.len() == 0 { 1 } else { programs.len().to_i64() })
-    items.push("\n-\nTask Manager")
+    items.push("\n-\nSearch  (Alt+Space)\nTask Manager")
     let starts = s.live && Host.autostart(-1)
     if s.live { items.push("\n${if starts { "*" } else { "" }}Start when I sign in") }
     items.push(if s.live { "\n-\nQuit and show the Windows taskbar" } else { "\n-\nClose the preview" })
@@ -378,10 +383,12 @@ fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs 
         save(mut s)
         load_tray(mut s)
     } else if pick == after + 1 {
+        Host.search(true)
+    } else if pick == after + 2 {
         Host.launch([], std.bytes.of_str("taskmgr.exe"))
-    } else if s.live && pick == after + 2 {
+    } else if s.live && pick == after + 3 {
         let _ = Host.autostart(if starts { 0 } else { 1 })
-    } else if pick >= after + 3 {
+    } else if pick >= after + 4 {
         let _ = Host.close_running()
     }
 }
