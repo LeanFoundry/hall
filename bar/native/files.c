@@ -34,7 +34,7 @@ typedef struct { int32_t items, selected; int64_t size; int32_t sized; } Selecti
 
 static View *views, *current;
 static RECT list;
-static wchar_t entered[32768];
+static wchar_t *entered; // of 32768
 
 // ---------------------------------------------------------------- the view's questions
 
@@ -206,7 +206,7 @@ static View *new_view(int id) {
 
 // "C:\" in quotes arrives from Windows with the last quote still on it.
 static PIDLIST_ABSOLUTE place_of(const wchar_t *text, SFGAOF *facts) {
-    static wchar_t full[32768];
+    ROOM(full, 32768);
     PIDLIST_ABSOLUTE item = nullptr;
     if (!ExpandEnvironmentStringsW(text, full, 32767)) return nullptr;
     StrTrimW(full, L" \"\t");
@@ -217,7 +217,7 @@ static PIDLIST_ABSOLUTE place_of(const wchar_t *text, SFGAOF *facts) {
 
 // Opens `place` in tab `id`, which is made when it is new. A file opens its folder and is marked there. False: there is no such place.
 bool wb_files_go(int32_t id, const uint8_t *place, size_t len) {
-    static wchar_t text[32768];
+    ROOM(text, 32768);
     SFGAOF facts = SFGAO_FOLDER | SFGAO_STREAM;
     widen(place, len, text, 32768);
     PIDLIST_ABSOLUTE item = place_of(text, &facts), file = nullptr;
@@ -243,7 +243,7 @@ bool wb_files_go(int32_t id, const uint8_t *place, size_t len) {
 
 // A typed address: a folder opens in the tab, a file opens as if double-clicked.
 bool wb_files_typed(int32_t id, const uint8_t *place, size_t len) {
-    static wchar_t text[32768];
+    ROOM(text, 32768);
     SFGAOF facts = SFGAO_FOLDER | SFGAO_STREAM;
     widen(place, len, text, 32768);
     PIDLIST_ABSOLUTE item = place_of(text, &facts);
@@ -347,7 +347,7 @@ static void drives(wchar_t *out, int cap) {
 
 // `what`: 0 place, 1 name, 2 address, 3 drives, 4 address field, 5 folder from EV_ENTER, 6 usual folders.
 size_t wb_files_text(int32_t id, int32_t what, uint8_t *out, size_t cap) {
-    static wchar_t text[32768];
+    ROOM(text, 32768);
     View *v = view_of(id);
     text[0] = 0;
     if (what < 2 && v && v->at) {
@@ -373,18 +373,23 @@ size_t wb_files_text(int32_t id, int32_t what, uint8_t *out, size_t cap) {
 // The name and icon of any place, kept for the life of the program.
 typedef struct Known { struct Known *next; HICON icon; int size; wchar_t name[128], place[]; } Known;
 
+// `size` 0: only the name.
 static Known *known(const uint8_t *place, size_t len, int size) {
     static Known *all;
-    static wchar_t p[32768];
+    ROOM(p, 32768);
     widen(place, len, p, 32768);
-    for (Known *k = all; k; k = k->next) if (k->size == size && !wcscmp(k->place, p)) return k;
+    for (Known *k = all; k; k = k->next) {
+        if (wcscmp(k->place, p) || (size && k->size && k->size != size)) continue;
+        if (size && !k->size) { k->size = size; k->icon = item_icon(p, size); }
+        return k;
+    }
     Known *k = calloc(1, sizeof *k + (wcslen(p) + 1) * sizeof *p);
     IShellItem *item = nullptr;
     wchar_t *name = nullptr;
     if (!k) ExitProcess(3);
     wcscpy(k->place, p);
     k->size = size;
-    k->icon = item_icon(p, size);
+    if (size) k->icon = item_icon(p, size);
     if (SUCCEEDED(SHCreateItemFromParsingName(p, nullptr, &IID_IShellItem, (void **)&item))) {
         if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_NORMALDISPLAY, &name))) lstrcpynW(k->name, name, 128);
         CoTaskMemFree(name);
@@ -396,7 +401,7 @@ static Known *known(const uint8_t *place, size_t len, int size) {
 }
 
 int64_t wb_files_icon(const uint8_t *place, size_t len, int32_t size) { return (int64_t)(intptr_t)known(place, len, size)->icon; }
-size_t wb_files_name(const uint8_t *place, size_t len, uint8_t *out, size_t cap) { return narrow(known(place, len, 16)->name, out, cap); }
+size_t wb_files_name(const uint8_t *place, size_t len, uint8_t *out, size_t cap) { return narrow(known(place, len, 0)->name, out, cap); }
 
 // Sizes of up to 2,000 chosen files; `sized` is 0 when a folder or too many are chosen.
 void wb_files_count(Selection *out) {
@@ -541,16 +546,17 @@ static bool message(UINT m, WPARAM wp, LPARAM lp) {
 
 // See frame_make.
 void wb_files_start(const BarInfo *at) {
+    entered = text_room(32768);
     dark_menus();
     frame_make(&(Frame){ FILES_CLASS, L"WinBlood.Files", SIID_FOLDER, 1000, 640, 480, 260, before, message, field_message }, at);
     SendMessageW(fields[ADDRESS], EM_SETLIMITTEXT, 32000, 0);
     SendMessageW(fields[FILTER_FIELD], EM_SETCUEBANNER, TRUE, (LPARAM)L"Filter");
-    SHAutoComplete(fields[ADDRESS], SHACF_FILESYS_DIRS | SHACF_AUTOSUGGEST_FORCE_ON | SHACF_AUTOAPPEND_FORCE_OFF);
 }
 
 void wb_files_open(bool full) {
     frame_open(full);
     focus_list();
+    SHAutoComplete(fields[ADDRESS], SHACF_FILESYS_DIRS | SHACF_AUTOSUGGEST_FORCE_ON | SHACF_AUTOAPPEND_FORCE_OFF);
 }
 
 // Empties the filter at once.
@@ -561,7 +567,8 @@ void wb_files_filter(void) {
 
 // Starts another window in a process of its own.
 void wb_files_window(const uint8_t *place, size_t len) {
-    static wchar_t line[32768], p[32000];
+    ROOM(line, 32768);
+    ROOM(p, 32000);
     wchar_t self[MAX_PATH];
     widen(place, len, p, 32000);
     GetModuleFileNameW(nullptr, self, MAX_PATH);

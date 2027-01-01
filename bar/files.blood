@@ -68,7 +68,6 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
         width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }, boxes: []
         hover: .None, press: .None, picked: Selection { items: 0, selected: 0, size: 0, sized: 0 }, note: ""
     }
-    load_places(mut s)
     let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
     // The first size comes before the first folder, so that the list is made at its place.
     while s.width == 0 && Host.next(mut ev, 1000) { on_files(mut s, ev) }
@@ -77,6 +76,9 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
         let _ = open_tab(mut s, HOME)
     }
     Host.files_open(at.scale == 1)
+    // The names and icons of the places take longer than the folder itself.
+    load_places(mut s)
+    draw_files(mut s)
     loop {
         if s.tabs.len() == 0 { break }
         if !Host.next(mut ev, 1000) {
