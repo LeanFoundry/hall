@@ -1,0 +1,855 @@
+/// winblood --tasks: Task Manager. native/tasks.c reads the PC once a second; here the readings become lists, graphs and menus.
+namespace bar
+
+@repr(C) @derive(Copy)
+pub struct ProcInfo {
+    pub started: i64, pub memory: i64, pub io: i64
+    pub pid: i32, pub parent: i32, pub cpu: i32, pub gpu: i32, pub threads: i32, pub handles: i32, pub flags: i32, pub unused: i32
+}
+
+/// What `a` to `f` mean: CPU speed in MHz, processes, threads, handles, seconds since the start, logical processors; memory in use, total,
+/// committed, commit limit, cached; disk read and write per second, size, free; network in and out per second, link speed, all in, all out
+/// (bytes); GPU memory in use, total, shared.
+@repr(C) @derive(Copy)
+pub struct DeviceInfo { pub a: i64, pub b: i64, pub c: i64, pub d: i64, pub e: i64, pub f: i64, pub kind: i32, pub load: i32 }
+
+const IS_WINDOWED: i32 = 1
+const IS_WINDOWS: i32 = 2
+const IS_SUSPENDED: i32 = 4
+
+const IS_MEMORY: i32 = 1
+const IS_DISK: i32 = 2
+const IS_NETWORK: i32 = 3
+const IS_GPU: i32 = 4
+
+const SECONDS: u64 = 60
+const SEND_COLOR: u32 = 0xFFE8912D
+
+/// `past` and `sent` are the last minute, oldest first. Only networks use `sent`.
+struct Device { info: DeviceInfo, name: str, about: str, past: Vec<i64>, sent: Vec<i64> }
+
+struct Tasks {
+    settings: core.tasks.Settings, query: str
+    procs: Vec<core.tasks.Proc>, infos: Vec<ProcInfo>, sums: Vec<core.tasks.Sum>, open: Vec<i64>
+    lines: Vec<core.tasks.Line>, table: Vec<Vec<str>>, order: Vec<u64>
+    devices: Vec<Device>, device: u64, cores: Vec<i64>
+    chosen: str, whole: bool, scroll: i64, grip: i64, readings: i64
+    width: i64, height: i64, scale: i64, theme: Theme, boxes: Vec<core.tasks.Box>
+    hover: Option<core.tasks.Part>, press: Option<core.tasks.Part>, note: str
+}
+
+fn tasks_path() -> str needs { std.sys.Env } { "${folder()}\\tasks.txt" }
+
+fn task_text(i: u64, what: i32) -> str needs { Host } {
+    let buf: [u8; 4096] = [0; 4096]
+    let n = Host.tasks_text(i.to_i32(), what, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+fn tasks(again: bool) needs { Host, std.sys.Env, std.sys.Fs } {
+    let settings = core.tasks.parse(std.sys.Fs.read_text(tasks_path()) catch { _ => "" })
+    let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+    if settings.window is .Some(w) {
+        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+    }
+    if !Host.tasks_start(at, again) { return }
+    let s = Tasks {
+        settings, query: "", procs: [], infos: [], sums: [], open: [], lines: [], table: [], order: []
+        devices: [], device: 0, cores: [], chosen: "", whole: false, scroll: 0, grip: 0, readings: 0
+        width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }, boxes: []
+        hover: .None, press: .None, note: ""
+    }
+    load_table(mut s)
+    let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+    // The window opens with its list in it.
+    while s.readings == 0 && Host.next(mut ev, 3000) { on_tasks(mut s, ev) }
+    Host.tasks_open(at.scale == 1)
+    loop {
+        if !Host.next(mut ev, 5000) { continue }
+        if ev.kind == EV_QUIT { break }
+        on_tasks(mut s, ev)
+    }
+    Host.frame_place(mut at)
+    s.settings.window = .Some(core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 })
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(tasks_path(), core.tasks.show(s.settings)) catch { _ => {} }
+}
+
+// ---------------------------------------------------------------- data
+
+fn shown_page(s: Tasks) -> core.tasks.Page { core.tasks.page(s.settings.page) }
+
+fn take_reading(mut s: Tasks) needs { Host } {
+    if !Host.tasks_take() { return }
+    s.readings += 1
+    s.procs = []
+    s.infos = []
+    for i in 0..Host.tasks_count(0).to_u64() {
+        let p = ProcInfo { started: 0, memory: 0, io: 0, pid: 0, parent: 0, cpu: 0, gpu: 0, threads: 0, handles: 0, flags: 0, unused: 0 }
+        Host.tasks_proc(i.to_i32(), mut p)
+        s.procs.push(core.tasks.Proc {
+            pid: p.pid.to_i64(), parent: p.parent.to_i64(), started: p.started, file: task_text(i, 0), name: task_text(i, 1)
+            windowed: p.flags & IS_WINDOWED != 0, system: p.flags & IS_WINDOWS != 0
+            cpu: p.cpu.to_i64(), memory: p.memory, io: p.io, gpu: p.gpu.to_i64()
+        })
+        s.infos.push(p)
+    }
+    s.sums = core.tasks.sums(s.procs)
+    let old = s.devices.clone()
+    s.devices = []
+    for i in 0..Host.tasks_count(1).to_u64() {
+        let info = DeviceInfo { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, kind: 0, load: 0 }
+        Host.tasks_device(i.to_i32(), mut info)
+        let now = Device { info, name: task_text(i, 5), about: task_text(i, 6), past: [], sent: [] }
+        for o in old {
+            if o.name == now.name {
+                now.past = o.past.clone()
+                now.sent = o.sent.clone()
+            }
+        }
+        remember(mut now.past, if info.kind == IS_NETWORK { info.a } else { info.load.to_i64() })
+        if info.kind == IS_NETWORK { remember(mut now.sent, info.b) }
+        s.devices.push(now)
+    }
+    if s.device >= s.devices.len() { s.device = 0 }
+    s.cores = []
+    for i in 0..Host.tasks_count(2) { s.cores.push(Host.tasks_core(i)) }
+    // Services change without a word, so the page looks again now and then.
+    if s.readings % 3 == 0 && shown_page(s) == .Services { load_table(mut s) }
+}
+
+fn remember(mut past: Vec<i64>, v: i64) {
+    past.push(v)
+    if past.len() > SECONDS { let _ = past.remove(0) catch { _ => 0 } }
+}
+
+/// The rows of the pages for startup apps and services, as Windows has them now.
+fn load_table(mut s: Tasks) needs { Host } {
+    s.table = []
+    let buf: [u8; 6000] = [0; 6000]
+    if shown_page(s) == .Startup {
+        for i in 0..Host.tasks_startups() {
+            let n = Host.tasks_startup(i, mut buf)
+            let c = cells_of(std.text.from_utf8_lossy(buf[0..n]))
+            if c.len() == 4 { s.table.push([c[0].replace(".lnk", ""), if c[1] == "1" { "Enabled" } else { "Disabled" }, if c[2] == "1" { "All users" } else { "You" }, c[3].clone()]) }
+        }
+    } else if shown_page(s) == .Services {
+        for i in 0..Host.tasks_services() {
+            let n = Host.tasks_service(i, mut buf)
+            let c = cells_of(std.text.from_utf8_lossy(buf[0..n]))
+            if c.len() != 5 { continue }
+            let state = if c[3] == "1" { "Stopped" } else if c[3] == "2" { "Starting" } else if c[3] == "3" { "Stopping" } else if c[3] == "4" { "Running" } else { "Paused" }
+            let start = if c[4] == "2" { "Automatic" } else if c[4] == "5" { "Delayed" } else if c[4] == "3" { "Manual" } else if c[4] == "4" { "Disabled" } else { "" }
+            s.table.push([c[0].clone(), c[1].clone(), if c[2] == "0" { "" } else { c[2].clone() }, state, start])
+        }
+    }
+}
+
+fn column_of(i: u64) -> core.tasks.Column {
+    if i == 1 { .Cpu } else if i == 2 { .Memory } else if i == 3 { .Io } else if i == 4 { .Gpu } else { .Name }
+}
+
+/// Rows in the order of the page's column, then everything in its place on the screen.
+fn sort_tasks(mut s: Tasks) needs { Host } {
+    let sort = s.settings.sorts[s.settings.page.to_u64()]
+    s.lines = []
+    s.order = []
+    match shown_page(s) {
+        .Processes => { s.lines = core.tasks.lines(s.procs, s.sums, s.open, column_of(sort.column), sort.down, s.query) }
+        .Performance => {}
+        .Details => {
+            let found: Vec<u64> = []
+            let keys: Vec<core.tasks.Key> = []
+            for i in 0..s.procs.len() {
+                if s.query.len() > 0 && !core.tasks.matches("${s.procs[i].name} ${s.procs[i].file} ${s.procs[i].pid}", s.query) { continue }
+                let p = s.infos[i]
+                let number: i64 = if sort.column == 1 { p.pid.to_i64() } else if sort.column == 2 { p.cpu.to_i64() } else if sort.column == 3 { p.memory } else if sort.column == 4 { p.threads.to_i64() } else if sort.column == 5 { p.handles.to_i64() } else { 0 }
+                found.push(i)
+                keys.push(core.tasks.Key { number, name: if sort.column >= 6 { detail(s, i, sort.column).lower() } else { s.procs[i].file.clone() } })
+            }
+            for k in core.tasks.order(keys, sort.down) { s.order.push(found[k]) }
+        }
+        _ => {
+            let found: Vec<u64> = []
+            let keys: Vec<core.tasks.Key> = []
+            let numbers = core.tasks.heads(shown_page(s))[sort.column].right
+            for i in 0..s.table.len() {
+                if s.query.len() > 0 && !core.tasks.matches("${s.table[i][0]} ${s.table[i][1]} ${s.table[i][3]}", s.query) { continue }
+                let cell = s.table[i][sort.column].clone()
+                found.push(i)
+                keys.push(core.tasks.Key { number: if numbers { std.num.parse_i64(cell) ?? 0 } else { 0 }, name: if numbers { s.table[i][0].lower() } else { cell.lower() } })
+            }
+            for k in core.tasks.order(keys, sort.down) { s.order.push(found[k]) }
+        }
+    }
+    place_tasks(mut s)
+}
+
+fn row_count(s: Tasks) -> u64 { if shown_page(s) == .Processes { s.lines.len() } else { s.order.len() } }
+
+/// What keeps a row chosen while the list moves: the process number, or the name of a startup app or service. Titles have none.
+fn row_key(s: Tasks, row: u64) -> str {
+    match shown_page(s) {
+        .Processes => if s.lines[row] is .One(i, _, _) { "${s.procs[i].pid}" } else { "" }
+        .Details => "${s.procs[s.order[row]].pid}"
+        .Startup => "${s.table[s.order[row]][0]} ${s.table[s.order[row]][2]}"
+        .Services => s.table[s.order[row]][1].clone()
+        .Performance => ""
+    }
+}
+
+fn is_whole(s: Tasks, row: u64) -> bool {
+    if shown_page(s) != .Processes { return false }
+    if s.lines[row] is .One(_, n, _) { n > 1 } else { false }
+}
+
+fn chosen_row(s: Tasks) -> Option<u64> {
+    if s.chosen.len() == 0 { return .None }
+    for i in 0..row_count(s) { if row_key(s, i) == s.chosen && is_whole(s, i) == s.whole { return .Some(i) } }
+    .None
+}
+
+/// The chosen process on the two pages that list them.
+fn chosen_proc(s: Tasks) -> Option<u64> {
+    if shown_page(s) != .Processes && shown_page(s) != .Details { return .None }
+    for i in 0..s.procs.len() { if "${s.procs[i].pid}" == s.chosen { return .Some(i) } }
+    .None
+}
+
+fn detail(s: Tasks, i: u64, column: u64) -> str needs { Host } {
+    let p = s.infos[i]
+    if column == 1 { "${p.pid}" } else if column == 2 { core.tasks.percent_text(p.cpu.to_i64()) } else if column == 3 { core.tasks.memory_text(p.memory) } else if column == 4 { "${p.threads}" } else if column == 5 { "${p.handles}" } else if column == 6 { task_text(i, 4) } else if column == 7 { task_text(i, 3) } else { s.procs[i].file.clone() }
+}
+
+// ---------------------------------------------------------------- events
+
+fn on_tasks(mut s: Tasks, ev: Event) needs { Host } {
+    let x = ev.x.to_i64()
+    let y = ev.y.to_i64()
+    if ev.kind == EV_READY {
+        take_reading(mut s)
+        sort_tasks(mut s)
+    } else if ev.kind == EV_SIZE {
+        s.width = x
+        s.height = y
+        s.scale = ev.data
+        Host.theme(true, mut s.theme)
+        place_tasks(mut s)
+    } else if ev.kind == EV_TEXT {
+        s.query = task_text(0, 7).trim().lower()
+        s.scroll = 0
+        sort_tasks(mut s)
+    } else if ev.kind == EV_GO {
+        // Enter in the filter goes to the list, Escape empties the filter as well.
+        Host.tasks_filter(std.bytes.of_str(if ev.y == 0 { "" } else { task_text(0, 7) }))
+    } else if ev.kind == EV_KEY {
+        on_tasks_key(mut s, ev.x, ev.data)
+    } else if ev.kind == EV_LEAVE {
+        s.hover = .None
+        draw_tasks(mut s)
+    } else if ev.kind == EV_MOVE {
+        if s.press == .Some(.Thumb) {
+            drag_thumb(mut s, y)
+            return
+        }
+        let at = core.tasks.hit(s.boxes, x, y)
+        if at == s.hover { return }
+        s.hover = at
+        draw_tasks(mut s)
+    } else if ev.kind == EV_DOWN {
+        s.press = core.tasks.hit(s.boxes, x, y)
+        s.note = ""
+        if s.press is .Some(part) { on_tasks_down(mut s, part, y) }
+    } else if ev.kind == EV_UP {
+        let held = s.press
+        s.press = .None
+        if core.tasks.hit(s.boxes, x, y) == held { if held is .Some(part) { on_tasks_part(mut s, part) } }
+    } else if ev.kind == EV_RIGHT {
+        if core.tasks.hit(s.boxes, x, y) is .Some(part) { if part is .Row(i) { row_menu(mut s, i, ev.x, ev.y) } else if part is .Arrow(i) { row_menu(mut s, i, ev.x, ev.y) } }
+    } else if ev.kind == EV_WHEEL {
+        s.scroll += if ev.data > 0 { -3 } else { 3 }
+        place_tasks(mut s)
+    }
+}
+
+/// Rows answer at once; buttons when the mouse button goes up.
+fn on_tasks_down(mut s: Tasks, part: core.tasks.Part, y: i64) needs { Host } {
+    match part {
+        .Row(i) => choose_row(mut s, i)
+        .Thumb => { if core.tasks.find(s.boxes, .Thumb) is .Some(b) { s.grip = y - b.y } }
+        .Track => {
+            if core.tasks.find(s.boxes, .Thumb) is .Some(b) {
+                let screen = core.tasks.visible(s.height, s.scale)
+                s.scroll += if y < b.y { 0 - screen } else { screen }
+                place_tasks(mut s)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn on_tasks_part(mut s: Tasks, part: core.tasks.Part) needs { Host } {
+    match part {
+        .Minimize => Host.frame_do(0)
+        .Maximize => Host.frame_do(1)
+        .Close => Host.frame_do(2)
+        .Filter => Host.frame_edit(0, std.bytes.of_str(task_text(0, 7)))
+        .Page(i) => open_page(mut s, i)
+        .Run => Host.tasks_run()
+        .End => act_on_chosen(mut s)
+        .Head(i) => {
+            let page = s.settings.page.to_u64()
+            let now = s.settings.sorts[page]
+            let first = core.tasks.heads(shown_page(s))[i].right
+            s.settings.sorts[page] = core.tasks.Sort { column: i, down: if now.column == i { !now.down } else { first } }
+            sort_tasks(mut s)
+        }
+        .Arrow(i) => if is_whole(s, i) { turn(mut s, i) } else { choose_row(mut s, i) }
+        .Device(i) => {
+            s.device = i
+            draw_tasks(mut s)
+        }
+        _ => {}
+    }
+}
+
+fn open_page(mut s: Tasks, i: i64) needs { Host } {
+    s.settings.page = i
+    s.chosen = ""
+    s.scroll = 0
+    load_table(mut s)
+    sort_tasks(mut s)
+}
+
+fn choose_row(mut s: Tasks, row: u64) needs { Host } {
+    if row >= row_count(s) { return }
+    s.chosen = row_key(s, row)
+    s.whole = is_whole(s, row)
+    draw_tasks(mut s)
+}
+
+/// Opens or closes a group.
+fn turn(mut s: Tasks, row: u64) needs { Host } {
+    if row >= s.lines.len() { return }
+    if s.lines[row] is .One(first, _, shown) {
+        let pid = s.procs[first].pid
+        let kept: Vec<i64> = []
+        for p in s.open { if p != pid { kept.push(p) } }
+        if !shown { kept.push(pid) }
+        s.open = kept
+        sort_tasks(mut s)
+    }
+}
+
+fn drag_thumb(mut s: Tasks, y: i64) needs { Host } {
+    let .Some(thumb) = core.tasks.find(s.boxes, .Thumb) else { return }
+    let .Some(track) = core.tasks.find(s.boxes, .Track) else { return }
+    s.scroll = core.tasks.scrolled(y - s.grip - track.y, track.height, thumb.height, row_count(s), core.tasks.visible(s.height, s.scale))
+    place_tasks(mut s)
+}
+
+fn on_tasks_key(mut s: Tasks, key: i32, held: i64) needs { Host } {
+    s.note = ""
+    if key == 9 {
+        let step = if held & HELD_SHIFT != 0 { core.tasks.PAGES - 1 } else { 1 }
+        open_page(mut s, (s.settings.page + step) % core.tasks.PAGES)
+        return
+    }
+    if key == 0x46 {
+        if shown_page(s) != .Performance { Host.frame_edit(0, std.bytes.of_str(task_text(0, 7))) }
+        return
+    }
+    if shown_page(s) == .Performance {
+        if key == 0x26 && s.device > 0 { s.device -= 1 }
+        if key == 0x28 && s.device + 1 < s.devices.len() { s.device += 1 }
+        draw_tasks(mut s)
+        return
+    }
+    let now = chosen_row(s)
+    if key == 0x2E {
+        act_on_chosen(mut s)
+    } else if key == 0x1B {
+        s.chosen = ""
+        draw_tasks(mut s)
+    } else if key == 0x5D {
+        if now is .Some(i) { if core.tasks.find(s.boxes, .Row(i)) is .Some(b) { row_menu(mut s, i, (b.x + b.height).to_i32(), (b.y + b.height).to_i32()) } }
+    } else if key == 0x25 || key == 0x27 {
+        if now is .Some(i) { if is_whole(s, i) { if s.lines[i] is .One(_, _, shown) { if shown == (key == 0x25) { turn(mut s, i) } } } }
+    } else {
+        walk(mut s, key, now)
+    }
+}
+
+fn walk(mut s: Tasks, key: i32, now: Option<u64>) needs { Host } {
+    let last = row_count(s).to_i64() - 1
+    if last < 0 { return }
+    let screen = core.tasks.visible(s.height, s.scale)
+    let from: i64 = if now is .Some(i) { i.to_i64() } else { s.scroll - 1 }
+    let up = key == 0x26 || key == 0x21 || key == 0x23
+    let to = if key == 0x26 { from - 1 } else if key == 0x28 { from + 1 } else if key == 0x21 { from - screen } else if key == 0x22 { from + screen } else if key == 0x23 { last } else { 0 }
+    if to > last { to = last }
+    if to < 0 { to = 0 }
+    // Titles cannot be chosen: one further, and back again at the ends.
+    while to > 0 && up && row_key(s, to.to_u64()).len() == 0 { to -= 1 }
+    while to < last && row_key(s, to.to_u64()).len() == 0 { to += 1 }
+    s.chosen = row_key(s, to.to_u64())
+    s.whole = is_whole(s, to.to_u64())
+    if to < s.scroll { s.scroll = if to == 1 { 0 } else { to } }
+    if to >= s.scroll + screen { s.scroll = to - screen + 1 }
+    place_tasks(mut s)
+}
+
+// ---------------------------------------------------------------- actions
+
+/// After a try: 0 done, 1 refused, 2 failed.
+fn report(mut s: Tasks, code: i32, what: str) needs { Host } {
+    if code == 0 { return }
+    s.note = "Could not ${what}."
+    if code == 1 && !Host.tasks_admin(false) {
+        if Host.tasks_ask(std.bytes.of_str("Windows lets only an administrator ${what}.\n\nRestart Task Manager as administrator?")) { let _ = Host.tasks_admin(true) }
+    }
+    draw_tasks(mut s)
+}
+
+/// The button at the upper right and the Delete key.
+fn act_on_chosen(mut s: Tasks) needs { Host } {
+    let .Some(row) = chosen_row(s) else { return }
+    match shown_page(s) {
+        .Startup => switch_startup(mut s, s.order[row])
+        .Services => {
+            // Delete must not stop a service by accident; the button and the menu say what they do.
+            if s.hover == .Some(.End) { switch_service(mut s, s.order[row]) }
+        }
+        .Performance => {}
+        _ => end_chosen(mut s, false)
+    }
+}
+
+fn members(s: Tasks, first: u64) -> Vec<i64> {
+    for g in s.sums {
+        if g.first != first { continue }
+        let out: Vec<i64> = []
+        // The first one last: a program can start its helpers again.
+        for k in 0..g.members.len() { out.push(s.procs[g.members[g.members.len() - 1 - k]].pid) }
+        return out
+    }
+    [s.procs[first].pid]
+}
+
+fn end_chosen(mut s: Tasks, tree: bool) needs { Host } {
+    let .Some(i) = chosen_proc(s) else { return }
+    let name = s.procs[i].name.clone()
+    let only: Vec<i64> = [s.procs[i].pid]
+    let pids = if tree { core.tasks.tree(s.procs, s.procs[i].pid) } else if s.whole { members(s, i) } else { only }
+    let targets: Vec<ProcInfo> = []
+    let vital = false
+    for pid in pids {
+        for p in s.infos {
+            if p.pid.to_i64() != pid { continue }
+            targets.push(p)
+            let state = Host.tasks_state(p.pid, p.started)
+            if state >= 0 && state & 32 != 0 { vital = true }
+        }
+    }
+    let question = if vital { "Windows stops at once, with a blue screen, when ${name} ends.\n\nEnd it anyway?" } else if targets.len() > 1 { "End ${targets.len()} processes of ${name}?\n\nWhat is not saved in them is lost." } else { "" }
+    if question.len() > 0 && !Host.tasks_ask(std.bytes.of_str(question)) { return }
+    let worst: i32 = 0
+    for p in targets {
+        let code = Host.tasks_act(p.pid, p.started, 0)
+        // One that ended meanwhile is no failure of a group.
+        if code == 1 || (code == 2 && targets.len() == 1) { worst = code }
+    }
+    report(mut s, worst, "end ${name}")
+}
+
+fn switch_startup(mut s: Tasks, i: u64) needs { Host } {
+    let on = s.table[i][1] != "Enabled"
+    let name = s.table[i][0].clone()
+    let code = Host.tasks_startup_set(i.to_i32(), on)
+    load_table(mut s)
+    sort_tasks(mut s)
+    report(mut s, code, "${if on { "enable" } else { "disable" }} ${name}")
+}
+
+fn switch_service(mut s: Tasks, i: u64) needs { Host } {
+    let run = s.table[i][3] == "Stopped"
+    let name = s.table[i][0].clone()
+    let code = Host.tasks_service_set(std.bytes.of_str(s.table[i][1]), run)
+    load_table(mut s)
+    sort_tasks(mut s)
+    report(mut s, code, "${if run { "start" } else { "stop" }} ${name}")
+}
+
+fn row_menu(mut s: Tasks, row: u64, x: i32, y: i32) needs { Host } {
+    if row >= row_count(s) || row_key(s, row).len() == 0 { return }
+    choose_row(mut s, row)
+    if shown_page(s) == .Startup {
+        let i = s.order[row]
+        if Host.frame_menu(x, y, std.bytes.of_str(if s.table[i][1] == "Enabled" { "Disable" } else { "Enable" })) == 0 { switch_startup(mut s, i) }
+        return
+    }
+    if shown_page(s) == .Services {
+        let i = s.order[row]
+        let pid = s.table[i][2].clone()
+        let pick = Host.frame_menu(x, y, std.bytes.of_str("${if s.table[i][3] == "Stopped" { "Start" } else { "Stop" }}\n-\n${if pid.len() == 0 { "~" } else { "" }}Go to its process"))
+        if pick == 0 { switch_service(mut s, i) }
+        if pick == 2 { go_to(mut s, pid) }
+        return
+    }
+    let .Some(i) = chosen_proc(s) else { return }
+    let p = s.infos[i]
+    let state = Host.tasks_state(p.pid, p.started)
+    let path = task_text(i, 2)
+    let one = if s.whole { "~" } else { "" }
+    let file = if path.len() == 0 { "~" } else { "" }
+    let items = "${if s.whole { "End ${members(s, i).len()} processes" } else { "End task" }}\nEnd process tree\n-\n${one}>Priority"
+    let names: Vec<str> = ["Real time", "High", "Above normal", "Normal", "Below normal", "Low"]
+    for k in 0..6 { items.push("\n\t${one}${if state >= 0 && (state & 15).to_u64() == k { "*" } else { "" }}${names[k]}") }
+    items.push("\n${one}${if state >= 0 && state & 16 != 0 { "*" } else { "" }}Efficiency mode")
+    items.push("\n${one}${if p.flags & IS_SUSPENDED != 0 { "Resume" } else { "Suspend" }}\n-\n${file}Open file location\n${file}Properties\nCopy command line")
+    if shown_page(s) == .Processes { items.push("\nGo to details") }
+    let pick = Host.frame_menu(x, y, std.bytes.of_str(items))
+    let name = s.procs[i].name.clone()
+    if pick == 0 { end_chosen(mut s, false) }
+    if pick == 1 { end_chosen(mut s, true) }
+    if pick >= 4 && pick <= 9 { report(mut s, Host.tasks_act(p.pid, p.started, pick + 6), "change the priority of ${name}") }
+    if pick == 10 { report(mut s, Host.tasks_act(p.pid, p.started, if state >= 0 && state & 16 != 0 { 4 } else { 3 }), "change the mode of ${name}") }
+    if pick == 11 { report(mut s, Host.tasks_act(p.pid, p.started, if p.flags & IS_SUSPENDED != 0 { 2 } else { 1 }), "suspend or resume ${name}") }
+    if pick == 13 { Host.open(std.bytes.of_str(path), 2) }
+    if pick == 14 { Host.tasks_properties(std.bytes.of_str(path)) }
+    if pick == 15 { Host.copy(std.bytes.of_str(task_text(i, 3))) }
+    if pick == 16 { go_to(mut s, "${p.pid}") }
+}
+
+/// Shows a process on the page with all details.
+fn go_to(mut s: Tasks, pid: str) needs { Host } {
+    s.query = ""
+    Host.tasks_filter([])
+    open_page(mut s, 4)
+    s.chosen = pid.clone()
+    s.whole = false
+    if chosen_row(s) is .Some(i) { s.scroll = i.to_i64() - core.tasks.visible(s.height, s.scale) / 2 }
+    place_tasks(mut s)
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn td(s: Tasks, v: i64) -> i64 { core.metrics.px(v, s.scale) }
+
+fn field_back(s: Tasks) -> u32 { if s.theme.light != 0 { 0xFFFFFFFF } else { 0xFF2B2B2B } }
+
+fn place_tasks(mut s: Tasks) needs { Host } {
+    if s.width == 0 { return }
+    let rows = row_count(s)
+    s.scroll = core.tasks.held(s.scroll, rows, s.height, s.scale)
+    s.boxes = core.tasks.layout(s.width, s.height, s.scale, core.tasks.Content { page: shown_page(s), rows, scroll: s.scroll, devices: s.devices.len() })
+    if core.tasks.find(s.boxes, .Minimize) is .Some(small) {
+        if core.tasks.find(s.boxes, .Maximize) is .Some(big) { Host.frame_caption(0, small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32()) }
+    }
+    let c = colors(s.theme)
+    let high = td(s, 18)
+    if core.tasks.find(s.boxes, .Filter) is .Some(b) {
+        Host.frame_field(0, (b.x + td(s, 30)).to_i32(), (b.y + (b.height - high) / 2).to_i32(), (b.width - td(s, 42)).to_i32(), high.to_i32(), td(s, 12).to_i32(), c.text, field_back(s))
+    } else { Host.frame_field(0, 0, 0, 0, 0, 0, 0, 0) }
+    Host.frame_title(std.bytes.of_str("Task Manager"), s.theme.light != 0)
+    draw_tasks(mut s)
+}
+
+fn write(b: core.tasks.Box, pad: i64, size: i64, bold: bool, align: i32, color: u32, text: str) needs { Host } {
+    Host.text(PANEL, (b.x + pad).to_i32(), b.y.to_i32(), (b.width - pad * 2).to_i32(), b.height.to_i32(), size.to_i32(), if bold { 1 } else { 0 }, align, color, std.bytes.of_str(text))
+}
+
+fn draw_tasks(mut s: Tasks) needs { Host } {
+    if s.width == 0 { return }
+    let c = colors(s.theme)
+    let font = td(s, 12)
+    let wide = core.tasks.named(s.width, s.scale)
+    let names: Vec<str> = ["Processes", "Performance", "Startup apps", "Services", "Details"]
+    let signs: [i64; 5] = [0xECAA, 0xE9D9, 0xEC4A, 0xEA86, 0xE8FD]
+    Host.panel_size(s.width.to_i32(), s.height.to_i32())
+    fill(PANEL, 0, 0, s.width, s.height, 0, c.back)
+    label(PANEL, td(s, 14), 0, td(s, 160), td(s, core.tasks.TOP), font, 0, c.text, "Task Manager")
+    for k in 0..s.boxes.len() {
+        let b = s.boxes[s.boxes.len() - 1 - k]
+        let hot = s.hover == .Some(b.part)
+        match b.part {
+            .Minimize => top_button(s, c, b, hot, 0xE921)
+            .Maximize => top_button(s, c, b, hot, if Host.frame_full() { 0xE923 } else { 0xE922 })
+            .Close => {
+                if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, 0xFFC42B1C) }
+                symbol(PANEL, b.x, b.y, b.width, b.height, td(s, 10), if hot { 0xFFFFFFFF } else { c.text }, 0xE8BB)
+            }
+            .Page(i) => {
+                let here = i == s.settings.page
+                if here || hot { fill(PANEL, b.x + td(s, 4), b.y + td(s, 2), b.width - td(s, 8), b.height - td(s, 4), td(s, 4), if here { c.active } else { c.hover }) }
+                if here { fill(PANEL, b.x + td(s, 4), b.y + td(s, 9), td(s, 3), b.height - td(s, 18), td(s, 1), c.accent) }
+                symbol(PANEL, b.x + td(s, 8), b.y, td(s, 28), b.height, td(s, 14), c.text, signs[i.to_u64()])
+                if wide { label(PANEL, b.x + td(s, 42), b.y, b.width - td(s, 48), b.height, font, 0, c.text, names[i.to_u64()]) }
+            }
+            .Filter => {
+                fill(PANEL, b.x + td(s, 4), b.y + td(s, 4), b.width - td(s, 10), b.height - td(s, 8), td(s, 4), field_back(s))
+                symbol(PANEL, b.x + td(s, 8), b.y, td(s, 20), b.height, td(s, 11), c.dim, 0xE71C)
+            }
+            .Run => tool_button(s, c, b, hot, true, "Run new task")
+            .End => tool_button(s, c, b, hot, chosen_row(s) is .Some(_), end_label(s))
+            .Head(i) => draw_head(s, c, b, i, hot)
+            .Row(i) => draw_row(s, c, b, i, hot)
+            .Thumb => fill(PANEL, b.x + td(s, 3), b.y, td(s, 6), b.height, td(s, 3), if hot || s.press == .Some(.Thumb) { c.dim } else { c.active })
+            .Device(i) => draw_device(s, c, b, i, hot)
+            .Graph => draw_performance(s, c, b)
+            .Status => write(b, td(s, 14), td(s, 11), false, 0, if s.note.len() > 0 { c.text } else { c.dim }, status_line(s))
+            _ => {}
+        }
+    }
+    Host.present(PANEL)
+}
+
+fn status_line(s: Tasks) -> str needs { Host } {
+    if s.note.len() > 0 { return s.note.clone() }
+    let out = "${s.procs.len()} processes"
+    for x in s.devices { if x.info.kind <= IS_MEMORY { out.push("     ${x.name} ${core.tasks.percent_text(x.info.load.to_i64())}") } }
+    if Host.tasks_admin(false) { out.push("     Administrator") }
+    out
+}
+
+fn end_label(s: Tasks) -> str {
+    let row = chosen_row(s)
+    if shown_page(s) == .Startup {
+        if row is .Some(i) { if s.table[s.order[i]][1] != "Enabled" { return "Enable" } }
+        return "Disable"
+    }
+    if shown_page(s) == .Services {
+        if row is .Some(i) { if s.table[s.order[i]][3] == "Stopped" { return "Start" } }
+        return "Stop"
+    }
+    "End task"
+}
+
+fn top_button(s: Tasks, c: Colors, b: core.tasks.Box, hot: bool, code: i64) needs { Host } {
+    if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, c.active) }
+    symbol(PANEL, b.x, b.y, b.width, b.height, td(s, 10), c.text, code)
+}
+
+fn tool_button(s: Tasks, c: Colors, b: core.tasks.Box, hot: bool, on: bool, text: str) needs { Host } {
+    fill(PANEL, b.x + td(s, 2), b.y + td(s, 4), b.width - td(s, 8), b.height - td(s, 8), td(s, 4), if hot && on { c.active } else { c.hover })
+    label(PANEL, b.x + td(s, 2), b.y, b.width - td(s, 8), b.height, td(s, 12), 1, if on { c.text } else { c.dim }, text)
+}
+
+fn draw_head(s: Tasks, c: Colors, b: core.tasks.Box, i: u64, hot: bool) needs { Host } {
+    let head = core.tasks.heads(shown_page(s))
+    let sort = s.settings.sorts[s.settings.page.to_u64()]
+    if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, c.hover) }
+    fill(PANEL, b.x, b.y + b.height - 1, b.width, 1, 0, c.active)
+    let text = head[i].title.clone()
+    if shown_page(s) == .Processes {
+        for x in s.devices {
+            if i == 1 && x.info.kind == 0 { text = "${x.info.load.to_i64() / 10}%  CPU" }
+            if i == 2 && x.info.kind == IS_MEMORY { text = "${x.info.load.to_i64() / 10}%  Memory" }
+        }
+    }
+    write(b, td(s, if i == 0 { 14 } else { 8 }), td(s, 11), false, if head[i].right { 2 } else { 0 }, c.dim, text)
+    if sort.column == i { symbol(PANEL, b.x, b.y, b.width, td(s, 8), td(s, 7), c.dim, if sort.down { 0xE70D } else { 0xE70E }) }
+}
+
+/// The background of a number: the accent color, stronger for more.
+fn warm(s: Tasks, c: Colors, b: core.tasks.Box, level: i64) needs { Host } {
+    let strength: [u32; 5] = [0, 0x16000000, 0x2C000000, 0x4C000000, 0x78000000]
+    if level > 0 { fill(PANEL, b.x, b.y, b.width, b.height, 0, strength[level.to_u64()] | (c.accent & 0xFFFFFF)) }
+}
+
+fn memory_total(s: Tasks) -> i64 {
+    for x in s.devices { if x.info.kind == IS_MEMORY { return x.info.b } }
+    0
+}
+
+/// Where column `i` of a row is: under its head.
+fn cell(s: Tasks, row: core.tasks.Box, i: u64) -> Option<core.tasks.Box> {
+    let .Some(h) = core.tasks.find(s.boxes, .Head(i)) else { return .None }
+    .Some(core.tasks.Box { part: .List, x: h.x, y: row.y, width: h.width, height: row.height })
+}
+
+fn draw_row(s: Tasks, c: Colors, b: core.tasks.Box, row: u64, hot: bool) needs { Host } {
+    let here = s.chosen.len() > 0 && row_key(s, row) == s.chosen && is_whole(s, row) == s.whole
+    let font = td(s, 12)
+    let pad = td(s, 8)
+    let .Some(first) = cell(s, b, 0) else { return }
+    let heads = core.tasks.heads(shown_page(s))
+    if shown_page(s) != .Processes {
+        if here || hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, if here { c.active } else { c.hover }) }
+        let i = s.order[row]
+        let details = shown_page(s) == .Details
+        let icon = td(s, 16)
+        if details { Host.icon(PANEL, (b.x + td(s, 12)).to_i32(), (b.y + (b.height - icon) / 2).to_i32(), icon.to_i32(), Host.tasks_icon(i.to_i32(), icon.to_i32())) }
+        let name = core.tasks.Box { part: .List, x: first.x + td(s, if details { 28 } else { 6 }), y: b.y, width: first.width - td(s, if details { 28 } else { 6 }), height: b.height }
+        write(name, pad, font, false, 0, c.text, if details { s.procs[i].file.clone() } else { s.table[i][0].clone() })
+        for k in 1..heads.len() {
+            let .Some(at) = cell(s, b, k) else { break }
+            let text = if details { detail(s, i, k) } else { s.table[i][k].clone() }
+            let quiet = text == "Stopped" || text == "Disabled" || text == "0.0%"
+            write(at, pad, font, false, if heads[k].right { 2 } else { 0 }, if quiet { c.dim } else { c.text }, text)
+        }
+        return
+    }
+    match s.lines[row] {
+        .Title(g, n) => {
+            let text = match g {
+                .Apps => "Apps"
+                .Background => "Background processes"
+                .Windows => "Windows processes"
+            }
+            write(first, td(s, 14), font, true, 0, c.text, "${text} (${n})")
+        }
+        .One(i, n, shown) => {
+            let p = s.procs[i]
+            let v: [i64; 5] = [0, p.cpu, p.memory, p.io, p.gpu]
+            if n > 1 { for g in s.sums { if g.first == i { v = [0, g.cpu, g.memory, g.io, g.gpu] } } }
+            let total = memory_total(s)
+            for k in 1..5 {
+                let .Some(at) = cell(s, b, k) else { break }
+                warm(s, c, at, core.tasks.heat(column_of(k), v[k], total))
+                let text = if k == 2 { core.tasks.memory_text(v[k]) } else if k == 3 { core.tasks.rate_text(v[k]) } else { core.tasks.percent_text(v[k]) }
+                write(at, pad, font, false, 2, if v[k] < (if k == 3 { 1000 } else { 1 }) { c.dim } else { c.text }, text)
+            }
+            if here || hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, if here { c.active } else { c.hover }) }
+            let inner = td(s, if n == 0 { 18 } else { 0 })
+            let icon = td(s, 16)
+            if n > 1 { symbol(PANEL, b.x + td(s, 6), b.y, td(s, 16), b.height, td(s, 8), c.dim, if shown { 0xE70D } else { 0xE76C }) }
+            Host.icon(PANEL, (b.x + td(s, 26) + inner).to_i32(), (b.y + (b.height - icon) / 2).to_i32(), icon.to_i32(), Host.tasks_icon(i.to_i32(), icon.to_i32()))
+            let name = if n > 1 { "${p.name} (${n})" } else { p.name.clone() }
+            if s.infos[i].flags & IS_SUSPENDED != 0 { name.push("  \u{2013}  suspended") }
+            label(PANEL, b.x + td(s, 48) + inner, b.y, first.width - td(s, 52) - inner, b.height, font, 0, c.text, name)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- performance
+
+fn graph(x: i64, y: i64, w: i64, h: i64, color: u32, past: Vec<i64>, top: i64) needs { Host } {
+    Host.graph(PANEL, x.to_i32(), y.to_i32(), w.to_i32(), h.to_i32(), color, past, SECONDS.to_i32(), top)
+}
+
+fn frame_of(x: i64, y: i64, w: i64, h: i64, color: u32) needs { Host } {
+    fill(PANEL, x, y, w, 1, 0, color)
+    fill(PANEL, x, y + h - 1, w, 1, 0, color)
+    fill(PANEL, x, y, 1, h, 0, color)
+    fill(PANEL, x + w - 1, y, 1, h, 0, color)
+}
+
+fn graph_top(x: Device) -> i64 {
+    if x.info.kind != IS_NETWORK { return 1000 }
+    let a = core.tasks.top_of(x.past, 12500)
+    let b = core.tasks.top_of(x.sent, 12500)
+    if a > b { a } else { b }
+}
+
+fn draw_device(s: Tasks, c: Colors, b: core.tasks.Box, i: u64, hot: bool) needs { Host } {
+    let x = s.devices[i]
+    let here = i == s.device
+    if here || hot { fill(PANEL, b.x + td(s, 2), b.y + td(s, 2), b.width - td(s, 4), b.height - td(s, 4), td(s, 4), if here { c.active } else { c.hover }) }
+    let w = td(s, 52)
+    let h = b.height - td(s, 16)
+    let wide = b.width > td(s, 150)
+    if wide {
+        graph(b.x + td(s, 10), b.y + td(s, 8), w, h, c.accent, x.past, graph_top(x))
+        frame_of(b.x + td(s, 10), b.y + td(s, 8), w, h, c.active)
+    }
+    let left = b.x + (if wide { td(s, 70) } else { td(s, 10) })
+    let room = b.x + b.width - left - td(s, 6)
+    label(PANEL, left, b.y + b.height / 2 - td(s, 18), room, td(s, 18), td(s, 12), 0, c.text, x.name)
+    let value = if x.info.kind == IS_NETWORK { core.tasks.bits_text(x.info.a + x.info.b) } else { core.tasks.percent_text(x.info.load.to_i64()) }
+    label(PANEL, left, b.y + b.height / 2, room, td(s, 18), td(s, 11), 0, c.dim, value)
+}
+
+struct Fact { name: str, value: str, mark: u32 }
+
+fn fact(name: str, value: str) -> Fact { Fact { name: name.clone(), value: value.clone(), mark: 0 } }
+
+fn size_of(bytes: i64) -> str { core.files.size_text(bytes) }
+
+fn facts(x: Device, c: Colors) -> Vec<Fact> {
+    let i = x.info
+    if i.kind == IS_MEMORY {
+        return [fact("In use", size_of(i.a)), fact("Available", size_of(i.b - i.a)), fact("Total", size_of(i.b)), fact("Committed", "${size_of(i.c)} of ${size_of(i.d)}"), fact("Cached", size_of(i.e))]
+    }
+    if i.kind == IS_DISK {
+        let out: Vec<Fact> = [fact("Active time", core.tasks.percent_text(i.load.to_i64())), fact("Read", core.tasks.rate_text(i.a)), fact("Write", core.tasks.rate_text(i.b))]
+        if i.c > 0 {
+            out.push(fact("Free", size_of(i.d)))
+            out.push(fact("Size", size_of(i.c)))
+        }
+        return out
+    }
+    if i.kind == IS_NETWORK {
+        let out: Vec<Fact> = [fact("Receive", core.tasks.bits_text(i.a)), fact("Send", core.tasks.bits_text(i.b)), fact("Link speed", core.tasks.bits_text(i.c)), fact("Received", size_of(i.d)), fact("Sent", size_of(i.e))]
+        out[0].mark = c.accent
+        out[1].mark = SEND_COLOR
+        return out
+    }
+    if i.kind == IS_GPU {
+        return [fact("Use", core.tasks.percent_text(i.load.to_i64())), fact("Own memory", "${size_of(i.a)} of ${size_of(i.b)}"), fact("Shared memory", size_of(i.c))]
+    }
+    [
+        fact("Use", core.tasks.percent_text(i.load.to_i64())), fact("Speed", "${i.a / 1000}.${i.a % 1000 / 100} GHz"), fact("Processes", "${i.b}"), fact("Threads", core.tasks.thousands(i.c))
+        fact("Handles", core.tasks.thousands(i.d)), fact("Up time", core.tasks.time_text(i.e)), fact("Logical processors", "${i.f}")
+    ]
+}
+
+fn draw_performance(s: Tasks, c: Colors, b: core.tasks.Box) needs { Host } {
+    if s.device >= s.devices.len() { return }
+    let x = s.devices[s.device]
+    let left = b.x + td(s, 16)
+    let room = b.width - td(s, 32)
+    let small = td(s, 11)
+    let named = Host.measure(td(s, 18).to_i32(), 1, std.bytes.of_str(x.name)).to_i64()
+    Host.text(PANEL, left.to_i32(), b.y.to_i32(), room.to_i32(), td(s, 34).to_i32(), td(s, 18).to_i32(), 1, 0, c.text, std.bytes.of_str(x.name))
+    let beside = room - named - td(s, 20)
+    if beside > 0 { label(PANEL, left + named + td(s, 20), b.y, beside, td(s, 34), small, 2, c.dim, x.about) }
+
+    let list = facts(x, c)
+    let each = td(s, 132)
+    let fit = room / each
+    let per_row: i64 = if fit < 1 { 1 } else { fit }
+    let rows = (list.len().to_i64() + per_row - 1) / per_row
+    let y = b.y + td(s, 52)
+    let free = b.y + b.height - td(s, 30) - y
+    // The graph comes first: in a low window the bars of the processors go, then the last numbers.
+    let least = td(s, 90)
+    while rows > 0 && free - rows * td(s, 42) < least { rows -= 1 }
+    let has_cores = x.info.kind == 0 && s.cores.len() > 0 && free - rows * td(s, 42) - td(s, 64) >= least
+    let strip = if has_cores { td(s, 64) } else { 0 }
+    let low = rows * td(s, 42) + td(s, 8)
+    let h = free - rows * td(s, 42) - strip
+    if h > td(s, 30) {
+        let top = graph_top(x)
+        label(PANEL, left, y - td(s, 18), room, td(s, 18), small, 2, c.dim, if x.info.kind == IS_NETWORK { core.tasks.bits_text(top) } else { "100%" })
+        for k in 1..4 { fill(PANEL, left, y + h * k.to_i64() / 4, room, 1, 0, c.hover) }
+        if x.info.kind == IS_NETWORK { graph(left, y, room, h, SEND_COLOR, x.sent, top) }
+        graph(left, y, room, h, c.accent, x.past, top)
+        frame_of(left, y, room, h, c.active)
+        label(PANEL, left, y + h, room, td(s, 18), small, 0, c.dim, "60 seconds ago")
+        label(PANEL, left, y + h, room, td(s, 18), small, 2, c.dim, "now")
+    }
+    if has_cores {
+        // One bar per logical processor.
+        let n = s.cores.len().to_i64()
+        let base = b.y + b.height - low - td(s, 10)
+        let tall = td(s, 46)
+        for k in 0..n {
+            let from = left + room * k / n
+            let w = left + room * (k + 1) / n - from - td(s, 2)
+            let full = tall * s.cores[k.to_u64()] / 1000
+            fill(PANEL, from, base - tall, w, tall, 0, c.hover)
+            fill(PANEL, from, base - full, w, full, 0, c.accent)
+        }
+    }
+    for k in 0..list.len() {
+        let at = k.to_i64()
+        if at >= rows * per_row { break }
+        let fx = left + at % per_row * each
+        let fy = b.y + b.height - low + at / per_row * td(s, 42)
+        let mark = if list[k].mark != 0 { td(s, 12) } else { 0 }
+        if mark > 0 { fill(PANEL, fx, fy + td(s, 5), td(s, 8), td(s, 8), td(s, 2), list[k].mark) }
+        label(PANEL, fx + mark, fy, each - mark - td(s, 6), td(s, 18), small, 0, c.dim, list[k].name)
+        label(PANEL, fx, fy + td(s, 17), each - td(s, 6), td(s, 20), td(s, 13), 0, c.text, list[k].value)
+    }
+}

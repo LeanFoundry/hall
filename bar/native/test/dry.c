@@ -22,6 +22,13 @@ void __wrap_wb_search_quit(void) { say("search_quit", 0, 0); }
 void __wrap_wb_open(const uint8_t *target, size_t n, int32_t how) { fprintf(stderr, "open %d %.*s\n", how, (int)n, target); fflush(stderr); }
 void __wrap_wb_copy(const uint8_t *text, size_t n) { fprintf(stderr, "copy %.*s\n", (int)n, text); fflush(stderr); }
 void __wrap_wb_files_window(const uint8_t *place, size_t n) { fprintf(stderr, "window %.*s\n", (int)n, place); fflush(stderr); }
+int32_t __wrap_wb_tasks_act(int32_t pid, int64_t, int32_t what) { say("tasks_act", pid > 0, what); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
+int32_t __wrap_wb_tasks_startup_set(int32_t i, bool on) { say("startup_set", i, on); return 0; }
+int32_t __wrap_wb_tasks_service_set(const uint8_t *name, size_t n, bool run) { fprintf(stderr, "service_set %d %.*s\n", run, (int)n, name); fflush(stderr); return 0; }
+bool __wrap_wb_tasks_ask(const uint8_t *text, size_t n) { fprintf(stderr, "ask %.*s\n", (int)n, text); fflush(stderr); return getenv("DRY_YES"); }
+void __wrap_wb_tasks_run(void) { say("run", 0, 0); }
+void __wrap_wb_tasks_properties(const uint8_t *path, size_t n) { fprintf(stderr, "properties %.*s\n", (int)n, path); fflush(stderr); }
+bool __wrap_wb_tasks_admin(bool go) { if (go) say("admin", 0, 0); return false; }
 HWND __wrap_explorer_taskbar(void) { return nullptr; }
 void __wrap_hide_explorer_taskbar(void) {}
 void __wrap_reserve_strips(void) {}

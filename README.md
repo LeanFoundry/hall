@@ -8,6 +8,7 @@ A slim Windows 11 taskbar, search window and file manager written in [Blood](htt
 | `winblood --live` | Takes the place of the Windows taskbar. A guard process puts it back when the bar ends. |
 | `winblood --search show` | Opens the search window. The bar starts it in the background. |
 | `winblood --files [FOLDER]` | Opens the file manager. |
+| `winblood --tasks` | Opens the Task Manager, which is in the Start menu and the bar's menu too. |
 | `winblood --quit` | Closes the bar and the search window. |
 
 Right-click an empty part of the bar for its height (24 to 56 px), the tray icons to keep on it, starting at sign-in, and Quit. Settings are in `%APPDATA%\WinBlood\bar.txt`.
@@ -36,6 +37,17 @@ The list is Windows' own, so its menus, dragging, copying, renaming and undo are
 | Ctrl+Enter or middle click | Opens the folder in a new tab |
 | Ctrl+L, Ctrl+F | Type a path, filter by name |
 | Alt+Left, Alt+Right, Alt+Up | Back, forward, folder above |
+
+## Task Manager
+
+Processes by app, performance, startup apps, services and details, read once a second. What Windows keeps for administrators, such as ending a service's process, it offers to do after a restart as administrator. Right-click a process for its priority, efficiency mode, suspend, its file and its command line. `%APPDATA%\WinBlood\tasks.txt` keeps the page, the sorting and the window's place.
+
+| Key | What it does |
+| --- | --- |
+| Tab, Shift+Tab | Next page, page before |
+| Ctrl+F | Filter by name |
+| Left, Right | Close or open an app's processes |
+| Delete | End the task, or switch the startup app or service |
 
 ## Build
 

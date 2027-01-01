@@ -74,6 +74,9 @@ void frame_open(bool full);
 void wb_frame_do(int32_t what);
 bool field_has_keys(void);
 
+// setup.c
+void tasks_entry(void);
+
 // shell.c
 HWND explorer_taskbar(void);
 void hide_explorer_taskbar(void);
@@ -90,3 +93,4 @@ void windows_start(HWND listener);
 bool windows_message(UINT message, WPARAM wp, LPARAM lp);
 HICON item_icon(const wchar_t *path, int size);
 HICON app_icon(const wchar_t *key, const wchar_t *exe, int size);
+void describe(const wchar_t *exe, wchar_t *out, int cap);

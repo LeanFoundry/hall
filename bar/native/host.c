@@ -232,7 +232,7 @@ void wb_start(bool for_real, int32_t state) {
     DwmSetWindowAttribute(surfaces[PANEL].hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round, sizeof round);
     taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     windows_start(popup(L"WinBloodListener"));
-    if (live) { hide_explorer_taskbar(); tray_start(); }
+    if (live) { hide_explorer_taskbar(); tray_start(); tasks_entry(); }
 }
 
 void wb_stop(void) {
@@ -403,6 +403,33 @@ int32_t wb_measure(int32_t size, int32_t face, const uint8_t *text, size_t len) 
 
 void wb_icon(int32_t s, int32_t x, int32_t y, int32_t size, int64_t icon) {
     if (surfaces[s].dc && icon) DrawIconEx(surfaces[s].dc, x, y, (HICON)(intptr_t)icon, size, size, 0, nullptr, DI_NORMAL);
+}
+
+// The newest of `values` is at the right edge and `across` of them fill the width. The area below the line is tinted.
+void wb_graph(int32_t s, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color, const int64_t *values, size_t count, int32_t across, int64_t top) {
+    Surface *f = &surfaces[s];
+    if (!f->bits || count < 2 || across < 2 || top < 1 || w < 2) return;
+    GdiFlush();
+    float step = (float)(w - 1) / (float)(across - 1), before = 0;
+    for (int i = w - 1, first = 1; i >= 0; i--) {
+        float back = (float)(w - 1 - i) / step;
+        size_t k = (size_t)back;
+        if (k + 1 >= count) break;
+        float part = back - (float)k, value = (float)values[count - 1 - k] * (1 - part) + (float)values[count - 2 - k] * part;
+        float level = (float)(h - 1) * (1 - fminf(value / (float)top, 1));
+        if (first) { before = level; first = 0; }
+        // The line covers what lies between this column and the one before, so steep parts have no gaps.
+        float high = fminf(level, before) - 0.75f, low = fmaxf(level, before) + 0.75f;
+        before = level;
+        for (int j = high < 0 ? 0 : (int)high; j < h; j++) {
+            int px = x + i, py = y + j;
+            if (px < 0 || py < 0 || px >= f->width || py >= f->height) continue;
+            float cover = fminf(fmaxf(fminf(low, (float)j + 1) - fmaxf(high, (float)j), 0), 1);
+            uint32_t *p = &f->bits[py * f->width + px];
+            if ((float)j > level) *p = mix(*p, color, 48);
+            *p = mix(*p, color, (uint32_t)(cover * 255));
+        }
+    }
 }
 
 void wb_present(int32_t s) {

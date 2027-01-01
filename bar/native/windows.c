@@ -116,7 +116,7 @@ static IShellItem *app_item(const wchar_t *key) {
     return item;
 }
 
-static void describe(const wchar_t *exe, wchar_t *out, int cap) {
+void describe(const wchar_t *exe, wchar_t *out, int cap) {
     DWORD size = GetFileVersionInfoSizeW(exe, nullptr);
     void *data = size ? malloc(size) : nullptr;
     struct { WORD language, page; } *lang;
