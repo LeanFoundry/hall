@@ -49,11 +49,19 @@ jobs:
           cygpath -w "$RUNNER_TEMP/mingw64/bin" >> "$GITHUB_PATH"
       - run: sh tools/build.sh c
       - run: sh tools/dry.sh
-      - run: build/disk_test.exe
-      - run: build/photo_test.exe
-      - run: build/setup_test.exe
-      - run: build/tasks_test.exe
-      - run: mkdir "$RUNNER_TEMP/index" && build/index_test.exe "$(cygpath -w "$RUNNER_TEMP/index")"
+      - name: Test
+        # On C:, because the work drive cannot compress files the way Windows does its own.
+        run: |
+          mkdir -p /c/winblood/build /c/winblood/index
+          cd /c/winblood
+          failed=0
+          for t in disk photo setup tasks; do
+              echo "$t"
+              timeout 120 "$GITHUB_WORKSPACE/build/${t}_test.exe" || failed=1
+          done
+          echo index
+          timeout 120 "$GITHUB_WORKSPACE/build/index_test.exe" 'C:\winblood\index' || failed=1
+          exit $failed
       - name: Pack
         run: |
           name=winblood-${GITHUB_REF_NAME##*/}-windows-x64
