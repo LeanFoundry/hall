@@ -94,6 +94,14 @@ int main(int argc, char **argv) {
 
     read_all(base);
     check(linked, "a hard link can be made");
+    if (wb_disk_size(kid(0, "a")) != 3 << 20) { // what Windows listed, to find out why
+        uint32_t a = kid(0, "a");
+        for (int i = 0, n = wb_disk_kids(a); i < n; i++) {
+            uint8_t name[300];
+            size_t k = wb_disk_text(kids[i].id, false, name, sizeof name);
+            printf("a\\%.*s: %lld\n", (int)k, name, (long long)kids[i].size);
+        }
+    }
     check(wb_disk_size(0) == (6 << 20) + packed, "the sum, with the hard link counted once");
     check(packed && packed < 1 << 20 && wb_disk_size(kid(0, "system")) == packed, "a file that Windows keeps compressed has its real size");
     check(wb_disk_size(kid(0, "a")) == 3 << 20, "a folder has what is in the folders below it");
