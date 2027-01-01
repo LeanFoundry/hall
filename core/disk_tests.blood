@@ -1,0 +1,99 @@
+namespace core.disk
+
+fn falling(count: u64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for i in 0..count { out.push((count - i).to_i64()) }
+    out
+}
+
+test "the map is full and keeps the ratios" {
+    let sizes: Vec<i64> = [600, 300, 200, 100, 100]
+    let t = tiles(sizes, page(sizes, 0), 0, 0, 400, 300)
+    assert t.len() == 5
+    let all: i64 = 0
+    for one in t { all += one.width * one.height }
+    assert all == 120000
+    let first = t[0].width * t[0].height
+    let second = t[1].width * t[1].height
+    assert first > second * 19 / 10
+    assert first < second * 21 / 10
+}
+
+test "tiles do not overlap and stay on the map" {
+    let sizes = falling(300)
+    let t = tiles(sizes, page(sizes, 0), 8, 70, 984, 560)
+    for i in 0..t.len() {
+        assert t[i].x >= 8
+        assert t[i].y >= 70
+        assert t[i].x + t[i].width <= 992
+        assert t[i].y + t[i].height <= 630
+        if t[i].width > 0 && t[i].height > 0 { assert tile_at(t, t[i].x, t[i].y) == .Some(i) }
+    }
+}
+
+test "pages reach every entry once and lose no bytes" {
+    let counts: Vec<u64> = [0, 1, 299, 300, 301, 599, 600, 3939]
+    for count in counts {
+        let sizes = falling(count)
+        let left: i64 = 0
+        for s in sizes { left += s }
+        let first: u64 = 0
+        loop {
+            let p = page(sizes, first)
+            assert p.count <= MOST
+            for i in p.first..p.first + p.count { left -= sizes[i] }
+            assert p.rest == left
+            first += p.count
+            if p.more == 0 { break }
+        }
+        assert first == count
+        assert left == 0
+    }
+}
+
+test "the rest stands where its size puts it" {
+    let sizes: Vec<i64> = [1000]
+    for _ in 0..400 { sizes.push(1) }
+    let t = tiles(sizes, page(sizes, 0), 0, 0, 800, 600)
+    assert t[0].index == .Some(0)
+    assert t[1].index == .None
+    assert t[1].size == 102
+    assert t.len() == 300
+}
+
+test "empty files and an empty folder get no room" {
+    let sizes: Vec<i64> = [5, 0, 0]
+    let t = tiles(sizes, page(sizes, 0), 0, 0, 100, 100)
+    assert t[0].width == 100
+    assert t[1].width == 0
+    let none: Vec<i64> = []
+    assert tiles(none, page(none, 0), 0, 0, 100, 100).len() == 0
+}
+
+test "a color belongs to the kind of file" {
+    assert color("a.ZIP", false) == color("b.zip", false)
+    assert color("a.zip", false) != color("a.exe", false)
+    assert color("a.zip", false) != color("a.zip", true)
+    assert color("name", false) >= 0xFF000000
+    assert bright(0xFF9E9E5C)
+    assert !bright(0xFF5C5C9E)
+}
+
+test "every part is in the window, and the path keeps its room" {
+    let scales: Vec<i64> = [100, 125, 200]
+    for scale in scales {
+        for w in 4..16 {
+            let width = w.to_i64() * scale
+            let height = 4 * scale
+            let boxes = layout(width, height, scale, 8, true)
+            for b in boxes {
+                assert b.x >= 0
+                assert b.y >= 0
+                assert b.x + b.width <= width
+                assert b.y + b.height <= height
+                assert hit(boxes, b.x + b.width / 2, b.y + b.height / 2) == .Some(b.part)
+            }
+            if find(boxes, .Path) is .Some(b) { assert b.width >= scale * 14 / 10 }
+        }
+    }
+}

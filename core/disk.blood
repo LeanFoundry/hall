@@ -1,0 +1,184 @@
+/// The disk usage window's rules: the map, which entries it shows at once, its colors and where everything lies.
+/// The map is a squarified treemap as in WinRust's wiztree.
+namespace core.disk
+
+/// The most tiles on the map. What does not fit is one tile that opens the next ones.
+pub const MOST: u64 = 300
+
+/// Entries `first` to `first + count` of a folder have tiles of their own; `rest` bytes in `more` entries come after them.
+@derive(Copy)
+pub struct Page { pub first: u64, pub count: u64, pub more: u64, pub rest: i64 }
+
+/// `sizes` are all entries of a folder, the largest first.
+pub fn page(sizes: Vec<i64>, first: u64) -> Page {
+    let left = if first < sizes.len() { sizes.len() - first } else { 0 }
+    let count = if left > MOST { MOST - 1 } else { left }
+    let rest: i64 = 0
+    for i in first + count..first + left { rest += sizes[i] }
+    Page { first, count, more: left - count, rest }
+}
+
+/// `index` is the entry in its folder; `.None` is the tile for the rest.
+@derive(Copy)
+pub struct Tile { pub index: Option<u64>, pub size: i64, pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+fn unplaced(index: Option<u64>, size: i64) -> Tile { Tile { index, size, x: 0, y: 0, width: 0, height: 0 } }
+
+/// The tiles of a page, the largest first; the one for the rest stands where its size puts it.
+pub fn tiles(sizes: Vec<i64>, p: Page, x: i64, y: i64, width: i64, height: i64) -> Vec<Tile> {
+    let out: Vec<Tile> = []
+    let placed = p.more == 0
+    for i in p.first..p.first + p.count {
+        if !placed && p.rest > sizes[i] {
+            out.push(unplaced(.None, p.rest))
+            placed = true
+        }
+        out.push(unplaced(.Some(i), sizes[i]))
+    }
+    if !placed { out.push(unplaced(.None, p.rest)) }
+    squarify(mut out, x.to_f64(), y.to_f64(), width.to_f64(), height.to_f64())
+    out
+}
+
+/// The long side by the short side of the worst tile in a strip with the area `sum` along `side`.
+fn worst(side: f64, sum: f64, most: f64, least: f64) -> f64 {
+    let a = side * side * most / (sum * sum)
+    let b = sum * sum / (side * side * least)
+    if a > b { a } else { b }
+}
+
+/// Fills strips along the shorter side, and starts a new one when a further tile would make the strip's tiles longer.
+fn squarify(mut t: Vec<Tile>, left: f64, top: f64, across: f64, down: f64) {
+    let x = left
+    let y = top
+    let w = across
+    let h = down
+    let total: f64 = 0.0
+    for one in t { total += one.size.to_f64() }
+    if total <= 0.0 { return }
+    let scale = w * h / total
+    let i: u64 = 0
+    // Empty files come last and get no room.
+    while i < t.len() && t[i].size > 0 {
+        let side = if w < h { w } else { h }
+        if side < 0.5 { return }
+        let most = t[i].size.to_f64() * scale
+        let sum = most
+        let now = worst(side, sum, most, most)
+        let end = i + 1
+        while end < t.len() && t[end].size > 0 {
+            let area = t[end].size.to_f64() * scale
+            let next = worst(side, sum + area, most, area)
+            if next > now { break }
+            sum += area
+            now = next
+            end += 1
+        }
+        let thick = sum / side
+        let at = if w >= h { y } else { x }
+        for k in i..end {
+            let long = t[k].size.to_f64() * scale / thick
+            if w >= h { put(mut t, k, x, at, x + thick, at + long) } else { put(mut t, k, at, y, at + long, y + thick) }
+            at += long
+        }
+        if w >= h {
+            x += thick
+            w -= thick
+        } else {
+            y += thick
+            h -= thick
+        }
+        i = end
+    }
+}
+
+/// Every edge is rounded by itself, so that neighbors share one.
+fn put(mut t: Vec<Tile>, k: u64, x: f64, y: f64, right: f64, bottom: f64) {
+    t[k].x = (x + 0.5).to_i64()
+    t[k].y = (y + 0.5).to_i64()
+    t[k].width = (right + 0.5).to_i64() - t[k].x
+    t[k].height = (bottom + 0.5).to_i64() - t[k].y
+}
+
+pub fn tile_at(t: Vec<Tile>, x: i64, y: i64) -> Option<u64> {
+    for i in 0..t.len() { if x >= t[i].x && x < t[i].x + t[i].width && y >= t[i].y && y < t[i].y + t[i].height { return .Some(i) } }
+    .None
+}
+
+/// One color for every kind of file, and one for folders of the same name, which are darker.
+pub fn color(name: str, folder: bool) -> u32 {
+    let parts: Vec<str> = []
+    for p in name.lower().split(".") { parts.push(p.clone()) }
+    let key = if folder { name.lower() } else if parts.len() > 1 { parts[parts.len() - 1].clone() } else { "" }
+    let hue: i64 = 7
+    for b in std.bytes.of_str(key) { hue = (hue * 31 + b.to_i64()) % 360007 }
+    hue = hue % 360
+    let bright: i64 = if folder { 92 } else { 158 }
+    let strong: i64 = if folder { 28 } else { 42 }
+    let c = channel(hue, 300, bright, strong) * 65536 + channel(hue, 180, bright, strong) * 256 + channel(hue, 60, bright, strong)
+    0xFF000000 | c.to_u32()
+}
+
+/// Dark text reads better than white on this color.
+pub fn bright(color: u32) -> bool { ((color >> 16 & 255) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114) / 1000 > 125 }
+
+fn channel(hue: i64, turn: i64, bright: i64, strong: i64) -> i64 {
+    let k = (turn + hue) % 360
+    let m = if k < 240 - k { k } else { 240 - k }
+    if m < 0 { m = 0 }
+    if m > 60 { m = 60 }
+    bright - bright * strong * m / 6000
+}
+
+// ---------------------------------------------------------------- the window
+
+@derive(Copy, Eq)
+pub enum Part { Minimize, Maximize, Close, Up, Again, Drive(u64), Path, Map, Admin, Status }
+
+@derive(Copy)
+pub struct Box { pub part: Part, pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+pub const TOP: i64 = 34
+pub const TOOLS: i64 = 34
+pub const FOOT: i64 = 28
+
+/// `admin`: with the button for the folders that only an administrator may read.
+pub fn layout(width: i64, height: i64, scale: i64, drives: u64, admin: bool) -> Vec<Box> {
+    let out: Vec<Box> = []
+    let button = core.metrics.px(42, scale)
+    let top = core.metrics.px(TOP, scale)
+    out.push(Box { part: .Close, x: width - button, y: 0, width: button, height: top })
+    out.push(Box { part: .Maximize, x: width - button * 2, y: 0, width: button, height: top })
+    out.push(Box { part: .Minimize, x: width - button * 3, y: 0, width: button, height: top })
+    let x = core.metrics.px(6, scale)
+    let high = core.metrics.px(TOOLS, scale)
+    let small = core.metrics.px(34, scale)
+    out.push(Box { part: .Up, x, y: top, width: small, height: high })
+    out.push(Box { part: .Again, x: x + small, y: top, width: small, height: high })
+    x += small * 2
+    let chip = core.metrics.px(40, scale)
+    for i in 0..drives {
+        // The path keeps its room in a narrow window.
+        if x + chip > width - core.metrics.px(160, scale) { break }
+        out.push(Box { part: .Drive(i), x, y: top, width: chip, height: high })
+        x += chip
+    }
+    let gap = core.metrics.px(8, scale)
+    out.push(Box { part: .Path, x, y: top, width: width - x - gap, height: high })
+    let foot = core.metrics.px(FOOT, scale)
+    let wide = if admin { core.metrics.px(190, scale) } else { 0 }
+    if admin { out.push(Box { part: .Admin, x: width - wide - gap, y: height - foot, width: wide, height: foot }) }
+    out.push(Box { part: .Status, x: 0, y: height - foot, width: width - wide - gap, height: foot })
+    out.push(Box { part: .Map, x: gap, y: top + high, width: width - gap * 2, height: height - foot - top - high })
+    out
+}
+
+pub fn hit(boxes: Vec<Box>, x: i64, y: i64) -> Option<Part> {
+    for b in boxes { if x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height { return .Some(b.part) } }
+    .None
+}
+
+pub fn find(boxes: Vec<Box>, part: Part) -> Option<Box> {
+    for b in boxes { if b.part == part { return .Some(b) } }
+    .None
+}
