@@ -1,0 +1,120 @@
+/// hall --desktop: the picture behind everything and the icons on it. While Explorer shows its own desktop this is a preview in a window.
+namespace bar
+
+/// The picture chosen in Windows' settings for a screen; no width when there is none.
+@repr(C) @derive(Copy)
+pub struct PictureInfo { pub width: i32, pub height: i32, pub style: i32, pub tile: i32 }
+
+struct Desktop {
+    real: bool
+    screens: Vec<core.snap.Area>
+    work: Vec<core.snap.Area>
+    layout: core.icons.Layout
+    /// The icons and their places when last looked at.
+    icons: Vec<core.icons.Spot>
+    /// What the file of this set of screens holds.
+    written: str
+}
+
+fn whole(screens: Vec<core.snap.Area>) -> core.snap.Area {
+    let out = screens[0]
+    for s in screens {
+        let right = if s.x + s.width > out.x + out.width { s.x + s.width } else { out.x + out.width }
+        let low = if s.y + s.height > out.y + out.height { s.y + s.height } else { out.y + out.height }
+        out.x = if s.x < out.x { s.x } else { out.x }
+        out.y = if s.y < out.y { s.y } else { out.y }
+        out.width = right - out.x
+        out.height = low - out.y
+    }
+    out
+}
+
+/// The screens, or the parts of them that the bars leave free. All places count from the corner of the window, as the icons' do.
+fn screens(free: bool) -> Vec<core.snap.Area> needs { Host } {
+    let out: Vec<core.snap.Area> = []
+    for i in 0..Host.desktop_screens() {
+        let b = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+        Host.desktop_screen(i, free, mut b)
+        out.push(core.snap.Area { x: b.x.to_i64(), y: b.y.to_i64(), width: b.width.to_i64(), height: b.height.to_i64() })
+    }
+    out
+}
+
+fn paint(d: Desktop) needs { Host } {
+    Host.desktop_clear()
+    let all = whole(d.screens)
+    for i in 0..d.screens.len() {
+        let p = PictureInfo { width: 0, height: 0, style: 0, tile: 0 }
+        Host.desktop_picture(i.to_i32(), mut p)
+        if p.width < 1 || p.height < 1 { continue }
+        let f = core.wallpaper.fit(p.style.to_i64(), p.tile != 0)
+        let a = core.wallpaper.place(f, p.width.to_i64(), p.height.to_i64(), d.screens[i], all)
+        Host.desktop_draw(i.to_i32(), a.x.to_i32(), a.y.to_i32(), a.width.to_i32(), a.height.to_i32(), f == .Tile)
+    }
+    Host.desktop_painted()
+}
+
+fn icon_list(windows: bool) -> core.icons.Layout needs { Host } {
+    let buf: [u8; 262144] = [0; 262144]
+    let n = Host.desktop_icons(windows, mut buf)
+    core.icons.parse(std.text.from_utf8_lossy(buf[0..n]))
+}
+
+fn layout_path(d: Desktop) -> str needs { std.sys.Env } { "${folder()}\\desktop-${core.icons.key(d.screens)}.txt" }
+
+/// The places for the screens in use. Explorer's own are taken over the first time; without them the last ones stay.
+fn load_layout(mut d: Desktop) needs { Host, std.sys.Env, std.sys.Fs } {
+    d.written = std.sys.Fs.read_text(layout_path(d)) catch { _ => "" }
+    if d.written.len() > 0 { d.layout = core.icons.parse(d.written) } else {
+        let theirs = icon_list(true)
+        if theirs.spots.len() > 0 { d.layout = theirs }
+    }
+}
+
+/// Puts icons that have just appeared in their places, then keeps what the user has changed.
+fn settle_icons(mut d: Desktop) needs { Host, std.sys.Env, std.sys.Fs } {
+    let now = icon_list(false)
+    let w: i32 = 0
+    let h: i32 = 0
+    Host.desktop_cell(mut w, mut h)
+    // 1: Windows arranges the icons by itself.
+    if now.flags % 2 == 0 {
+        let list = core.icons.moves(now.spots, d.icons, d.layout.spots, w.to_i64(), h.to_i64(), d.work)
+        for m in list { Host.desktop_move(m.item.to_i32(), m.x.to_i32(), m.y.to_i32()) }
+        if list.len() > 0 { now = icon_list(false) }
+    }
+    let spots = core.icons.merged(d.layout.spots, now.spots)
+    d.layout = core.icons.Layout { size: now.size, flags: now.flags, sort: now.sort, spots }
+    d.icons = now.spots
+    let text = core.icons.show(d.layout)
+    if !d.real || text == d.written { return }
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.Fs.write(layout_path(d), std.bytes.of_str(text)) catch { _ => {} }
+    d.written = text
+}
+
+fn desktop() needs { Host, std.sys.Env, std.sys.Fs } {
+    let how = Host.desktop_start()
+    // Another one is there already.
+    if how < 0 { return }
+    let d = Desktop { real: how == 1, screens: screens(false), work: screens(true), layout: core.icons.parse(""), icons: [], written: "" }
+    load_layout(mut d)
+    paint(d)
+    Host.desktop_open(d.layout.size.to_i32(), d.layout.flags.to_i32(), std.bytes.of_str(d.layout.sort))
+    let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+    loop {
+        if !Host.next(mut ev, 60000) { continue }
+        if ev.kind == EV_QUIT { break }
+        if ev.kind == EV_PLACE { settle_icons(mut d) }
+        if ev.kind == EV_CONFIG { paint(d) }
+        if ev.kind == EV_SCREEN {
+            d.screens = screens(false)
+            d.work = screens(true)
+            load_layout(mut d)
+            d.icons = []
+            paint(d)
+            settle_icons(mut d)
+        }
+    }
+    Host.desktop_stop()
+}

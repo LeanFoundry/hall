@@ -1,0 +1,41 @@
+/// Where the picture goes on a screen, for each choice in Windows' settings.
+namespace core.wallpaper
+
+@derive(Copy, Eq, Show)
+pub enum Fit { Centre, Tile, Stretch, Whole, Fill, Span }
+
+/// The numbers Windows keeps under Control Panel\Desktop.
+pub fn fit(style: i64, tile: bool) -> Fit {
+    if tile { return .Tile }
+    match style {
+        2 => .Stretch
+        6 => .Whole
+        10 => .Fill
+        22 => .Span
+        _ => .Centre
+    }
+}
+
+/// The picture's place, measured from the screen's corner. It may reach past the edges. `all` holds every screen.
+pub fn place(f: Fit, width: i64, height: i64, screen: core.snap.Area, all: core.snap.Area) -> core.snap.Area {
+    let on = if f == .Span { all } else { screen }
+    let w = width
+    let h = height
+    if f == .Stretch {
+        w = on.width
+        h = on.height
+    } else if f == .Whole || f == .Fill || f == .Span {
+        let wide = width * on.height > height * on.width
+        if wide == (f == .Whole) {
+            w = on.width
+            h = (height * on.width + width / 2) / width
+        } else {
+            h = on.height
+            w = (width * on.height + height / 2) / height
+        }
+    }
+    if w < 1 { w = 1 }
+    if h < 1 { h = 1 }
+    if f == .Tile { return core.snap.Area { x: 0, y: 0, width: w, height: h } }
+    core.snap.Area { x: on.x - screen.x + (on.width - w) / 2, y: on.y - screen.y + (on.height - h) / 2, width: w, height: h }
+}

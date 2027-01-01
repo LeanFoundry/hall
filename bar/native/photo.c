@@ -597,6 +597,13 @@ static HRESULT copy(const wchar_t *path) {
 }
 
 static HRESULT background(const wchar_t *path) {
+    if (!FindWindowW(L"Progman", nullptr)) { // without Explorer's desktop there is nobody to ask: Hall's reads the setting itself
+        const wchar_t *key = L"Control Panel\\Desktop";
+        LSTATUS r = RegSetKeyValueW(HKEY_CURRENT_USER, key, L"WallPaper", REG_SZ, path, (DWORD)(wcslen(path) + 1) * 2);
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, key, L"TranscodedImageCount"); // the pictures of single screens
+        SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETDESKWALLPAPER, 0);
+        return HRESULT_FROM_WIN32(r);
+    }
     IDesktopWallpaper *w = nullptr;
     HRESULT r = CoCreateInstance(&CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, &IID_IDesktopWallpaper, (void **)&w);
     if (FAILED(r)) return r;

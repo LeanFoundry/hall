@@ -1,0 +1,118 @@
+/// The places of the desktop's icons, kept apart for every set of screens in `%APPDATA%\Hall\desktop-SCREENS.txt`:
+/// `view=size|flags|sort`, then `x|y|name` for each icon.
+namespace core.icons
+
+pub struct Spot { pub name: str, pub x: i64, pub y: i64 }
+
+pub struct Layout { pub size: i64, pub flags: i64, pub sort: str, pub spots: Vec<Spot> }
+
+@derive(Copy, Eq, Show)
+pub struct Move { pub item: u64, pub x: i64, pub y: i64 }
+
+const NO_PLACE: i64 = 1000000
+
+pub fn parse(text: str) -> Layout {
+    let out = Layout { size: 0, flags: 0, sort: "", spots: [] }
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        let parts: Vec<str> = []
+        for p in line.split("|") { parts.push(p.clone()) }
+        // A file name cannot hold a bar.
+        if parts.len() != 3 { continue }
+        if line.starts_with("view=") {
+            out.size = std.num.parse_i64(parts[0][5..parts[0].len()]) ?? 0
+            out.flags = std.num.parse_i64(parts[1]) ?? 0
+            out.sort = parts[2].clone()
+        } else {
+            let x = std.num.parse_i64(parts[0]) ?? NO_PLACE
+            let y = std.num.parse_i64(parts[1]) ?? NO_PLACE
+            if x != NO_PLACE && y != NO_PLACE { out.spots.push(Spot { name: parts[2].clone(), x, y }) }
+        }
+    }
+    out
+}
+
+pub fn show(l: Layout) -> str {
+    let out = "view=${l.size}|${l.flags}|${l.sort}\n"
+    for s in l.spots { out.push("${s.x}|${s.y}|${s.name}\n") }
+    out
+}
+
+pub fn key(screens: Vec<core.snap.Area>) -> str {
+    let out = ""
+    for s in screens {
+        if out.len() > 0 { out.push("_") }
+        out.push("${s.width}x${s.height}")
+        if s.x != 0 || s.y != 0 { out.push("at${s.x},${s.y}") }
+    }
+    out
+}
+
+pub fn find(list: Vec<Spot>, name: str) -> Option<u64> {
+    for i in 0..list.len() { if list[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// Where the icons that were not there `before` belong. One that was never placed stays where Windows put it, unless another belongs there
+/// or no screen reaches there: then it takes the first free place, down the columns of the first screen.
+pub fn moves(now: Vec<Spot>, before: Vec<Spot>, saved: Vec<Spot>, cell_width: i64, cell_height: i64, screens: Vec<core.snap.Area>) -> Vec<Move> {
+    let out: Vec<Move> = []
+    let taken: Vec<Move> = []
+    let lost: Vec<u64> = []
+    let loose: Vec<u64> = []
+    for i in 0..now.len() {
+        let x = now[i].x
+        let y = now[i].y
+        if find(before, now[i].name) is .Some(_) {
+            taken.push(Move { item: i, x, y })
+        } else if find(saved, now[i].name) is .Some(k) {
+            let to = Move { item: i, x: saved[k].x, y: saved[k].y }
+            if inside(to.x + cell_width / 2, to.y + cell_height / 2, screens) {
+                taken.push(to)
+                if to.x != x || to.y != y { out.push(to) }
+            } else { lost.push(i) }
+        } else { loose.push(i) }
+    }
+    for i in loose {
+        let at = Move { item: i, x: now[i].x, y: now[i].y }
+        if inside(at.x + cell_width / 2, at.y + cell_height / 2, screens) && !held(taken, at.x, at.y, cell_width, cell_height) {
+            taken.push(at)
+        } else { lost.push(i) }
+    }
+    if screens.len() == 0 || cell_width < 1 || cell_height < 1 { return out }
+    let s = screens[0]
+    for i in lost {
+        let x = s.x
+        let y = s.y
+        while held(taken, x, y, cell_width, cell_height) && x < s.x + s.width {
+            y += cell_height
+            if y + cell_height > s.y + s.height {
+                y = s.y
+                x += cell_width
+            }
+        }
+        // A full screen: the rest lies on the first place.
+        if x >= s.x + s.width { x = s.x }
+        taken.push(Move { item: i, x, y })
+        out.push(Move { item: i, x, y })
+    }
+    out
+}
+
+fn inside(x: i64, y: i64, screens: Vec<core.snap.Area>) -> bool {
+    for s in screens { if x >= s.x && y >= s.y && x < s.x + s.width && y < s.y + s.height { return true } }
+    false
+}
+
+fn held(taken: Vec<Move>, x: i64, y: i64, w: i64, h: i64) -> bool {
+    for t in taken { if t.x > x - w && t.x < x + w && t.y > y - h && t.y < y + h { return true } }
+    false
+}
+
+/// The places to keep: as they are now, and as they were for an icon that is away at the moment.
+pub fn merged(saved: Vec<Spot>, now: Vec<Spot>) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for s in now { out.push(Spot { name: s.name.clone(), x: s.x, y: s.y }) }
+    for s in saved { if find(now, s.name) is .None { out.push(Spot { name: s.name.clone(), x: s.x, y: s.y }) } }
+    out
+}

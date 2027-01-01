@@ -51,6 +51,7 @@ Last, delete the folder with the program.
 | `hall --tasks` | Opens the Task Manager, which is in the Start menu and the bar's menu too. |
 | `hall --disk [X:]` | Shows what takes the room on a drive. In the Start menu and the bar's menu too. |
 | `hall --photo [FILE]` | Shows a picture and the others of its folder. In the Start menu and under "Open with" too. |
+| `hall --desktop` | Shows Hall's desktop in a window, to look at it while Explorer draws the real one. |
 | `hall --settings` | Tray icons, bar items and height. In the Start menu and the bar's menu too. |
 | `hall --quit` | Closes the bar and the search window. |
 
@@ -137,6 +138,14 @@ Every picture Windows has a codec for, upright as the camera held it, and moving
 | F11, F5 | Full screen, slide show |
 | Ctrl+C, Ctrl+P, Delete | Copy, print, to the Recycle Bin |
 
+## Desktop
+
+Hall can draw the desktop as well: the picture you chose in Windows for each screen, and Windows' own list of icons with its menus. Until Hall replaces Explorer, `hall --desktop` shows it in a window.
+
+- The icons start where Explorer has them. Hall keeps their places for each set of screens in `%APPDATA%\Hall`.
+- Right-click the desktop for the icon size, the order and "Show desktop icons".
+- The picture is drawn once at the size of the screen and kept in a temporary file, not in memory.
+
 ## Build
 
 On Windows you need Git Bash, MinGW GCC 15 on the `PATH`, and WSL with `curl`, clang, lld, Python 3 and `libLLVM-21.so` (`libllvm21` in Ubuntu 26.04). The first build fetches Blood 0.0.29 into `~/.hall` in WSL.
@@ -148,6 +157,8 @@ tools/dry.sh                  # build/dry.exe: clicks are only logged; see bar/n
 build/index_test.exe FOLDER   # the file index, checked in an empty folder
 build/host_test.exe           # filling boxes, compared with the plain formula
 build/photo_test.exe          # reading and drawing pictures, on ones it makes
+build/panels_test.exe         # the panels' lists and texts
+build/desktop_test.exe        # drawing the desktop's picture on two screens
 build/setup_test.exe          # the folder switch and "Open with", on registry keys of its own
 ```
 

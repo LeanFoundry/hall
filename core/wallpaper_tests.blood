@@ -1,0 +1,28 @@
+namespace core.wallpaper
+
+fn at(x: i64, y: i64, width: i64, height: i64) -> core.snap.Area { core.snap.Area { x, y, width, height } }
+
+test "a wide picture on a screen" {
+    let s = at(0, 0, 1000, 1000)
+    assert place(.Fill, 2000, 1000, s, s) == at(-500, 0, 2000, 1000)
+    assert place(.Whole, 2000, 1000, s, s) == at(0, 250, 1000, 500)
+    assert place(.Stretch, 2000, 1000, s, s) == at(0, 0, 1000, 1000)
+    assert place(.Centre, 200, 100, s, s) == at(400, 450, 200, 100)
+    assert place(.Tile, 200, 100, s, s) == at(0, 0, 200, 100)
+}
+
+test "a high picture on a screen" {
+    let s = at(0, 0, 1000, 500)
+    assert place(.Fill, 500, 1000, s, s) == at(0, -750, 1000, 2000)
+    assert place(.Whole, 500, 1000, s, s) == at(375, 0, 250, 500)
+}
+
+test "one picture across two screens" {
+    let all = at(-1000, 0, 2000, 500)
+    assert place(.Span, 4000, 1000, at(-1000, 0, 1000, 500), all) == at(0, 0, 2000, 500)
+    assert place(.Span, 4000, 1000, at(0, 0, 1000, 500), all) == at(-1000, 0, 2000, 500)
+}
+
+test "the numbers Windows keeps" {
+    assert fit(0, true) == .Tile && fit(0, false) == .Centre && fit(10, false) == .Fill && fit(6, false) == .Whole
+}

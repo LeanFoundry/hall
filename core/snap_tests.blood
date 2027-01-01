@@ -1,0 +1,36 @@
+namespace core.snap
+
+fn work() -> Area { Area { x: 100, y: 0, width: 1921, height: 1001 } }
+
+test "halves and quarters cover the screen without a gap" {
+    let l = area(.Left, work())
+    let r = area(.Right, work())
+    assert l.x == 100 && l.x + l.width == r.x && r.x + r.width == 2021 && l.height == 1001
+    let t = area(.TopRight, work())
+    let b = area(.BottomRight, work())
+    assert t.y + t.height == b.y && b.y + b.height == 1001 && t.x == r.x && b.width == r.width
+}
+
+test "a snapped window is known again, also when its program rounds the size" {
+    let zones: Vec<Zone> = [.Left, .Right, .TopLeft, .TopRight, .BottomLeft, .BottomRight]
+    for z in zones {
+        let a = area(z, work())
+        assert zone_of(Area { x: a.x, y: a.y, width: a.width - 7, height: a.height + 5 }, work(), false) == z
+    }
+    assert zone_of(Area { x: 300, y: 100, width: 800, height: 600 }, work(), false) == .Free
+    assert zone_of(work(), work(), true) == .Full
+}
+
+test "the arrows lead where Windows leads" {
+    assert next(.Free, .Left) == .Left && next(.Left, .Right) == .Free && next(.Left, .Left) == .Left
+    assert next(.Left, .Up) == .TopLeft && next(.TopLeft, .Down) == .Left && next(.TopLeft, .Right) == .TopRight
+    assert next(.Free, .Up) == .Full && next(.Full, .Down) == .Free && next(.Free, .Down) == .Low
+    assert next(.Left, .Down) == .BottomLeft && next(.BottomLeft, .Down) == .Low
+}
+
+test "moving to another screen keeps the place and fits the window" {
+    let to = Area { x: -1280, y: 40, width: 1280, height: 700 }
+    let a = carried(Area { x: 1000, y: 0, width: 1021, height: 900 }, work(), to)
+    assert a == Area { x: -1021, y: 40, width: 1021, height: 700 }
+    assert carried(Area { x: 50, y: -8, width: 300, height: 200 }, work(), to).x == -1280
+}

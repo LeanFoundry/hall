@@ -1,0 +1,95 @@
+/// Win and an arrow key: halves and quarters of the screen, as in Windows.
+namespace core.snap
+
+@derive(Copy, Eq, Show)
+pub struct Area { pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+@derive(Copy, Eq, Show)
+pub enum Zone { Free, Full, Left, Right, TopLeft, TopRight, BottomLeft, BottomRight, Low }
+
+@derive(Copy, Eq, Show)
+pub enum Arrow { Left, Right, Up, Down }
+
+/// The part of the free screen that a zone covers.
+pub fn area(z: Zone, work: Area) -> Area {
+    let w = work.width / 2
+    let h = work.height / 2
+    let right = z == .Right || z == .TopRight || z == .BottomRight
+    let top = z == .TopLeft || z == .TopRight
+    let bottom = z == .BottomLeft || z == .BottomRight
+    let wide = z == .Free || z == .Full || z == .Low
+    Area {
+        x: if right { work.x + w } else { work.x }
+        y: if bottom { work.y + h } else { work.y }
+        width: if wide { work.width } else if right { work.width - w } else { w }
+        height: if top { h } else if bottom { work.height - h } else { work.height }
+    }
+}
+
+/// Where a window stands now. A program may round its size, so a few pixels do not count.
+pub fn zone_of(a: Area, work: Area, full: bool) -> Zone {
+    if full { return .Full }
+    let zones: Vec<Zone> = [.Left, .Right, .TopLeft, .TopRight, .BottomLeft, .BottomRight]
+    for z in zones {
+        let b = area(z, work)
+        if near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height) { return z }
+    }
+    .Free
+}
+
+fn near(a: i64, b: i64) -> bool { a - b < 12 && b - a < 12 }
+
+/// `Low` is minimized. Sideways off the edge a window stays where it is.
+pub fn next(z: Zone, arrow: Arrow) -> Zone {
+    match arrow {
+        .Left => match z {
+            .Right => .Free
+            .TopRight => .TopLeft
+            .BottomRight => .BottomLeft
+            .Free => .Left
+            .Full => .Left
+            _ => z
+        }
+        .Right => match z {
+            .Left => .Free
+            .TopLeft => .TopRight
+            .BottomLeft => .BottomRight
+            .Free => .Right
+            .Full => .Right
+            _ => z
+        }
+        .Up => match z {
+            .Left => .TopLeft
+            .Right => .TopRight
+            .BottomLeft => .Left
+            .BottomRight => .Right
+            _ => .Full
+        }
+        .Down => match z {
+            .Full => .Free
+            .Left => .BottomLeft
+            .Right => .BottomRight
+            .TopLeft => .Left
+            .TopRight => .Right
+            _ => .Low
+        }
+    }
+}
+
+/// The same place on another screen.
+pub fn carried(a: Area, from: Area, to: Area) -> Area {
+    let width = if a.width > to.width { to.width } else { a.width }
+    let height = if a.height > to.height { to.height } else { a.height }
+    Area {
+        x: to.x + part(a.x - from.x, from.width - a.width, to.width - width)
+        y: to.y + part(a.y - from.y, from.height - a.height, to.height - height)
+        width
+        height
+    }
+}
+
+fn part(at: i64, room: i64, new_room: i64) -> i64 {
+    if room <= 0 || new_room <= 0 || at <= 0 { return 0 }
+    let v = at * new_room / room
+    if v > new_room { new_room } else { v }
+}

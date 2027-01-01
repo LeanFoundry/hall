@@ -1,0 +1,48 @@
+namespace core.icons
+
+fn spot(name: str, x: i64, y: i64) -> Spot { Spot { name: name.clone(), x, y } }
+
+fn screen() -> Vec<core.snap.Area> { [core.snap.Area { x: 0, y: 0, width: 300, height: 200 }] }
+
+test "a layout comes back as it was written" {
+    let l = Layout { size: 48, flags: 4, sort: "-{A} 10", spots: [spot("a b.txt", 4, 150), spot("::{645}", -90, 2)] }
+    let b = parse(show(l))
+    assert b.size == 48 && b.flags == 4 && b.sort == "-{A} 10" && b.spots.len() == 2
+    assert b.spots[1].name == "::{645}" && b.spots[1].x == -90 && b.spots[0].y == 150
+    assert parse("x|y|z\n\n1|2\n").spots.len() == 0
+}
+
+test "a known icon goes back, a new one makes room for it" {
+    let now: Vec<Spot> = [spot("new", 0, 0), spot("old", 0, 100)]
+    let m = moves(now, [], [spot("old", 0, 0)], 100, 100, screen())
+    assert m.len() == 2
+    assert m[0] == Move { item: 1, x: 0, y: 0 }
+    assert m[1] == Move { item: 0, x: 0, y: 100 }
+}
+
+test "an icon the user moved is left alone" {
+    let now: Vec<Spot> = [spot("a", 200, 100), spot("b", 0, 0)]
+    assert moves(now, now, [spot("a", 0, 0)], 100, 100, screen()).len() == 0
+}
+
+test "a place off the screen is given up for a free one" {
+    let now: Vec<Spot> = [spot("a", 0, 0), spot("far", 100, 0)]
+    let m = moves(now, [], [spot("far", 900, 0)], 100, 100, screen())
+    assert m.len() == 1 && m[0] == Move { item: 1, x: 0, y: 100 }
+}
+
+test "a full screen ends the search" {
+    let now: Vec<Spot> = [spot("a", 0, 0), spot("b", 0, 0), spot("c", 0, 0)]
+    let m = moves(now, [], [], 300, 200, screen())
+    assert m.len() == 2 && m[1] == Move { item: 2, x: 0, y: 0 }
+}
+
+test "places of icons that are away are kept" {
+    let m = merged([spot("usb", 5, 5), spot("a", 1, 1)], [spot("a", 2, 2)])
+    assert m.len() == 2 && m[0].x == 2 && m[1].name == "usb"
+}
+
+test "each set of screens has its own name" {
+    assert key([core.snap.Area { x: 0, y: 0, width: 1470, height: 923 }]) == "1470x923"
+    assert key([core.snap.Area { x: 1920, y: 0, width: 800, height: 600 }, core.snap.Area { x: 0, y: 0, width: 1920, height: 1080 }]) == "800x600at1920,0_1920x1080"
+}

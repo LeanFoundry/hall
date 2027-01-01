@@ -9,6 +9,7 @@
 /// hall --disk [X:]  what takes the room on a drive
 /// hall --photo [FILE]  a picture and the others of its folder
 /// hall --settings  what the bar shows, its height, and more
+/// hall --desktop  the picture and the icons behind all windows; a preview while Explorer shows its own
 /// hall --quit   closes the running bar
 namespace bar
 
@@ -35,6 +36,8 @@ pub fn main() -> u8 {
             photo(if args.len() > 1 { args[1].clone() } else { "" })
         } else if mode == "--settings" {
             settings()
+        } else if mode == "--desktop" {
+            desktop()
         } else if mode == "--quit" {
             if !Host.close_running() { Host.say(std.bytes.of_str("Hall is not running.")) }
         } else {
