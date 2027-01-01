@@ -61,7 +61,7 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
     if !known { settings.pins = lines_of(files_text(0, 6)) }
     let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
     if settings.window is .Some(w) {
-        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+        at = info_of(w)
     }
     Host.files_start(at)
     let s = Files {
@@ -77,7 +77,7 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
         if start.len() > 0 { s.note = "${start} could not be opened." }
         let _ = open_tab(mut s, HOME)
     }
-    Host.files_open(at.scale == 1)
+    Host.files_open(at.scale < 0)
     // The names and icons of the places take longer than the folder itself.
     load_places(mut s)
     draw_files(mut s)
@@ -96,7 +96,7 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
 
 /// Another window may have changed the pins meanwhile; only the window's place is this one's own.
 fn save_files(mut s: Files, at: BarInfo) needs { std.sys.Env, std.sys.Fs } {
-    s.settings.window = .Some(core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 })
+    s.settings.window = .Some(place_of_window(at))
     let text = std.sys.Fs.read_text(files_path()) catch { _ => "" }
     if text.len() > 0 { s.settings.pins = core.files.parse(text).pins }
     write_files(s)

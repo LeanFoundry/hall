@@ -145,7 +145,19 @@ static void tell_id(void) {
     IPropertyStore_Release(store);
 }
 
-// Makes the window without showing it. `at` with width 0 lets Windows choose; its `scale` is 1 for a maximized window.
+// Gives a window kept at another scale the same size to the eye, inside `room`. `scale` 1 or -1: not known.
+BarInfo fit_place(BarInfo at, RECT room, int now) {
+    int was = abs(at.scale);
+    if (was == now) return at;
+    if (was > 1) { at.width = MulDiv(at.width, now, was); at.height = MulDiv(at.height, now, was); }
+    at.width = min(at.width, room.right - room.left);
+    at.height = min(at.height, room.bottom - room.top);
+    at.x = max(room.left, min(at.x, room.right - at.width));
+    at.y = max(room.top, min(at.y, room.bottom - at.height));
+    return at;
+}
+
+// Makes the window without showing it. `at` with width 0 lets Windows choose; its `scale` is that of the screen it was on, negative for a maximized window.
 void frame_make(const Frame *what, const BarInfo *at) {
     kind = *what;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -164,14 +176,15 @@ void frame_make(const Frame *what, const BarInfo *at) {
     if (!window) ExitProcess(3);
     surfaces[PANEL].hwnd = window;
     tell_id();
+    MONITORINFO m = { .cbSize = sizeof m };
+    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &m);
     if (place.x == CW_USEDEFAULT) { // the first size is for 100%, and Windows may have put the corner far to the right
-        MONITORINFO m = { .cbSize = sizeof m };
         RECT r;
-        GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &m);
         GetWindowRect(window, &r);
-        int w = min(kind.width * scale() / 100, m.rcWork.right - m.rcWork.left), h = min(kind.height * scale() / 100, m.rcWork.bottom - m.rcWork.top);
-        SetWindowPos(window, nullptr, min(r.left, m.rcWork.right - w), min(r.top, m.rcWork.bottom - h), w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        place = (BarInfo){ r.left, r.top, kind.width, kind.height, 100 };
     }
+    place = fit_place(place, m.rcWork, scale());
+    SetWindowPos(window, nullptr, place.x, place.y, place.width, place.height, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); // drops the title bar of Windows
     for (int i = 0; i < 2; i++) {
         fields[i] = CreateWindowExW(0, L"EDIT", nullptr, WS_CHILD | WS_CLIPSIBLINGS | ES_AUTOHSCROLL, 0, 0, 0, 0, window, nullptr, self, nullptr);
@@ -213,7 +226,7 @@ void wb_frame_title(const uint8_t *text, size_t len, bool light) {
     for (int i = 0; i < 2; i++) SetWindowTheme(fields[i], dark ? L"DarkMode_CFD" : nullptr, nullptr);
 }
 
-// Where the window is when it is not maximized or minimized; `scale` is 1 when it is maximized.
+// Where the window is when it is not maximized or minimized; `scale` is negative when it is maximized.
 void wb_frame_place(BarInfo *out) {
     WINDOWPLACEMENT p = { sizeof p };
     GetWindowPlacement(window, &p);
@@ -223,7 +236,7 @@ void wb_frame_place(BarInfo *out) {
     GetMonitorInfoW(on, &mi);
     // Windows counts these from the corner of the free part of the monitor.
     OffsetRect(&r, mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
-    *out = (BarInfo){ r.left, r.top, r.right - r.left, r.bottom - r.top, IsZoomed(window) };
+    *out = (BarInfo){ r.left, r.top, r.right - r.left, r.bottom - r.top, IsZoomed(window) ? -scale() : scale() };
 }
 
 bool wb_frame_full(void) { return IsZoomed(window); }

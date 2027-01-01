@@ -83,6 +83,7 @@ typedef struct {
     bool (*field)(int which, UINT, WPARAM);
 } Frame;
 extern HWND window, fields[2];
+BarInfo fit_place(BarInfo at, RECT room, int now);
 void frame_make(const Frame *what, const BarInfo *at);
 void frame_open(bool full);
 void wb_frame_do(int32_t what);

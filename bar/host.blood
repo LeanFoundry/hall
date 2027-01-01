@@ -39,6 +39,17 @@ pub const EV_MEDIA: i32 = 24
 @repr(C) @derive(Copy)
 pub struct BarInfo { pub x: i32, pub y: i32, pub width: i32, pub height: i32, pub scale: i32 }
 
+/// Where a window of ours was. Its `scale` is negative when the window is maximized.
+fn info_of(w: core.files.Place) -> BarInfo {
+    let scale = if w.scale > 0 { w.scale } else { 1 }
+    BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: (if w.full { -scale } else { scale }).to_i32() }
+}
+
+fn place_of_window(at: BarInfo) -> core.files.Place {
+    let scale = at.scale.to_i64()
+    core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: scale < 0, scale: if scale < 0 { -scale } else { scale } }
+}
+
 @repr(C) @derive(Copy)
 pub struct WindowInfo { pub handle: i64, pub facts: u32 }
 

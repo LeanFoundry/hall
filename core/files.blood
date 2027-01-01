@@ -192,8 +192,9 @@ pub fn status_text(items: i64, selected: i64, size: i64, all_sized: bool) -> str
 
 // ---------------------------------------------------------------- settings: %APPDATA%\Hall\files.txt
 
+/// `scale` is that of the screen it was on, in percent; 0 when it is not known.
 @derive(Copy, Eq)
-pub struct Place { pub x: i64, pub y: i64, pub width: i64, pub height: i64, pub full: bool }
+pub struct Place { pub x: i64, pub y: i64, pub width: i64, pub height: i64, pub full: bool, pub scale: i64 }
 
 pub struct Settings { pub pins: Vec<str>, pub window: Option<Place> }
 
@@ -207,7 +208,8 @@ pub fn parse(text: str) -> Settings {
             let n: Vec<i64> = []
             let rest = line[7..line.len()].clone()
             for p in rest.split(" ") { n.push(std.num.parse_i64(p) ?? 0) }
-            if n.len() == 5 && n[2] >= 300 && n[3] >= 200 { s.window = .Some(Place { x: n[0], y: n[1], width: n[2], height: n[3], full: n[4] != 0 }) }
+            if n.len() == 5 { n.push(0) }
+            if n.len() == 6 && n[2] >= 300 && n[3] >= 200 { s.window = .Some(Place { x: n[0], y: n[1], width: n[2], height: n[3], full: n[4] != 0, scale: n[5] }) }
         }
     }
     s
@@ -215,7 +217,7 @@ pub fn parse(text: str) -> Settings {
 
 pub fn show(s: Settings) -> str {
     let out = ""
-    if s.window is .Some(w) { out.push("window=${w.x} ${w.y} ${w.width} ${w.height} ${if w.full { "1" } else { "0" }}\n") }
+    if s.window is .Some(w) { out.push("window=${w.x} ${w.y} ${w.width} ${w.height} ${if w.full { "1" } else { "0" }} ${w.scale}\n") }
     for p in s.pins { out.push("pin=${p}\n") }
     out
 }

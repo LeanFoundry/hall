@@ -50,7 +50,7 @@ fn tasks(again: bool) needs { Host, std.sys.Env, std.sys.Fs } {
     let settings = core.tasks.parse(std.sys.Fs.read_text(tasks_path()) catch { _ => "" })
     let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
     if settings.window is .Some(w) {
-        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+        at = info_of(w)
     }
     if !Host.tasks_start(at, again) { return }
     let s = Tasks {
@@ -63,14 +63,14 @@ fn tasks(again: bool) needs { Host, std.sys.Env, std.sys.Fs } {
     let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
     // The window opens with its list in it.
     while s.readings == 0 && Host.next(mut ev, 3000) { on_tasks(mut s, ev) }
-    Host.tasks_open(at.scale == 1)
+    Host.tasks_open(at.scale < 0)
     loop {
         if !Host.next(mut ev, 5000) { continue }
         if ev.kind == EV_QUIT { break }
         on_tasks(mut s, ev)
     }
     Host.frame_place(mut at)
-    s.settings.window = .Some(core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 })
+    s.settings.window = .Some(place_of_window(at))
     std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
     std.sys.write_text(tasks_path(), core.tasks.show(s.settings)) catch { _ => {} }
 }

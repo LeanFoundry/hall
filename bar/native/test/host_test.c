@@ -51,6 +51,19 @@ int main(void) {
     size_t n = wb_window_text((int64_t)(intptr_t)window, 1, id, sizeof id);
     checks++;
     if (n != 10 || memcmp(id, "Hall.Files", 10)) { failed++; printf("FAILED id of a window: %.*s\n", (int)n, id); }
+    // A window keeps its size to the eye when the scale of the screen has changed.
+    static const struct { BarInfo was; int now; BarInfo is; } fits[] = {
+        { { 400, 300, 1720, 1300, 200 }, 100, { 400, 300, 860, 650 } },
+        { { 400, 300, 860, 400, -100 }, 150, { 400, 300, 1290, 600 } },    // maximized: the size it goes back to
+        { { 1000, 600, 1000, 700, 100 }, 200, { 0, 0, 1920, 1040 } },      // larger than the screen
+        { { -8, 500, 900, 600, 100 }, 100, { -8, 500, 900, 600 } },        // nothing changed: left as the user put it
+        { { 300, 300, 1439, 1480, 1 }, 100, { 300, 0, 1439, 1040 } },      // kept by v0.1.0, without the scale
+    };
+    for (size_t i = 0; i < sizeof fits / sizeof *fits; i++) {
+        BarInfo got = fit_place(fits[i].was, (RECT){ 0, 0, 1920, 1040 }, fits[i].now), want = fits[i].is;
+        checks++;
+        if (got.x != want.x || got.y != want.y || got.width != want.width || got.height != want.height) { failed++; printf("FAILED place %zu: %d %d %d %d\n", i, got.x, got.y, got.width, got.height); }
+    }
     // Start opens when the Windows key goes up, unless another key came in between or was held before.
     static const struct { bool start, down, fresh, opens; } keys[] = {
         { 1, 1, 1, 0 }, { 1, 1, 0, 0 }, { 1, 0, 0, 1 },                 // alone, held long enough to repeat

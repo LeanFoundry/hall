@@ -15,7 +15,7 @@ fn options_path() -> str needs { std.sys.Env } { "${folder()}\\settings.txt" }
 fn settings() needs { Host, std.sys.Env, std.sys.Fs } {
     let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
     if core.files.parse(std.sys.Fs.read_text(options_path()) catch { _ => "" }).window is .Some(w) {
-        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+        at = info_of(w)
     }
     if !Host.settings_start(at) { return }
     let now = Status { volume: -1, muted: 0, network: 0, battery: -1, charging: 0 }
@@ -30,7 +30,7 @@ fn settings() needs { Host, std.sys.Env, std.sys.Fs } {
     load_options(mut s, true)
     let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
     while s.width == 0 && Host.next(mut ev, 1000) { on_options(mut s, ev) }
-    Host.settings_open(at.scale == 1)
+    Host.settings_open(at.scale < 0)
     loop {
         if !Host.next(mut ev, 1000) {
             load_options(mut s, false)
@@ -40,7 +40,7 @@ fn settings() needs { Host, std.sys.Env, std.sys.Fs } {
         on_options(mut s, ev)
     }
     Host.frame_place(mut at)
-    let place = core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 }
+    let place = place_of_window(at)
     std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
     std.sys.write_text(options_path(), core.files.show(core.files.Settings { pins: [], window: .Some(place) })) catch { _ => {} }
 }

@@ -103,10 +103,12 @@ test "the status line" {
 }
 
 test "settings read back as written" {
-    let s = Settings { pins: ["C:\\a b", "::{X}"], window: .Some(Place { x: -5, y: 2, width: 900, height: 600, full: true }) }
+    let s = Settings { pins: ["C:\\a b", "::{X}"], window: .Some(Place { x: -5, y: 2, width: 900, height: 600, full: true, scale: 150 }) }
     let back = parse(show(s))
     assert back.pins.len() == 2
     assert back.pins[0] == "C:\\a b"
     assert back.window == s.window
     assert parse("window=1 2 3\nx").window == .None
+    // as v0.1.0 wrote it
+    assert parse("window=1 2 900 600 1").window == .Some(Place { x: 1, y: 2, width: 900, height: 600, full: true, scale: 0 })
 }

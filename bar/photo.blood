@@ -17,7 +17,7 @@ fn photo_path() -> str needs { std.sys.Env } { "${folder()}\\photo.txt" }
 fn photo(wanted: str) needs { Host, std.sys.Env, std.sys.Fs } {
     let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
     if core.files.parse(std.sys.Fs.read_text(photo_path()) catch { _ => "" }).window is .Some(w) {
-        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+        at = info_of(w)
     }
     Host.photo_start(at)
     let s = Photo {
@@ -32,7 +32,7 @@ fn photo(wanted: str) needs { Host, std.sys.Env, std.sys.Fs } {
     // With the picture already in it, unless that takes long.
     let start = Host.now()
     while (s.width == 0 || s.loading) && Host.now() - start < 400 { if Host.next(mut ev, 50) { on_photo(mut s, ev) } }
-    Host.photo_open(at.scale == 1)
+    Host.photo_open(at.scale < 0)
     loop {
         let waits = s.slides || s.awake
         if Host.next(mut ev, if waits { 100 } else { 5000 }) {
@@ -44,7 +44,7 @@ fn photo(wanted: str) needs { Host, std.sys.Env, std.sys.Fs } {
     }
     if s.full { Host.photo_full(false) }
     Host.frame_place(mut at)
-    let place = core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 }
+    let place = place_of_window(at)
     std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
     std.sys.write_text(photo_path(), core.files.show(core.files.Settings { pins: [], window: .Some(place) })) catch { _ => {} }
 }

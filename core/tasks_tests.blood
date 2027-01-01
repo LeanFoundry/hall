@@ -162,7 +162,7 @@ test "settings read back as written" {
     assert s.sorts[0] == Sort { column: 1, down: true }
     s.page = 3
     s.sorts[4] = Sort { column: 2, down: true }
-    s.window = .Some(core.files.Place { x: 1, y: 2, width: 900, height: 600, full: false })
+    s.window = .Some(core.files.Place { x: 1, y: 2, width: 900, height: 600, full: false, scale: 200 })
     let back = parse(show(s))
     assert back.page == 3
     assert back.sorts[4] == s.sorts[4]
