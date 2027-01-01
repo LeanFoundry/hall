@@ -14,7 +14,7 @@
 
 enum { BAR, DESKTOP, PARTS };
 
-static HANDLE parts[PARTS], stores;
+static HANDLE parts[PARTS];
 static ULONGLONG begun[PARTS];
 static bool signing_in;
 
@@ -230,6 +230,70 @@ static bool end_explorer(void) {
     return gone;
 }
 
+static BOOL CALLBACK look_for_copying(HWND h, LPARAM pid) {
+    wchar_t class[40] = L"";
+    DWORD its;
+    GetWindowThreadProcessId(h, &its);
+    GetClassNameW(h, class, 40);
+    return its != (DWORD)pid || !IsWindowVisible(h) || wcscmp(class, L"OperationStatusWindow");
+}
+
+// Ends the programs called `name` in this session. False: one of them still copies files, and goes on.
+static bool end_all(const wchar_t *name) {
+    PROCESSENTRY32W p = { .dwSize = sizeof p };
+    HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    bool done = true;
+    if (all == INVALID_HANDLE_VALUE) return false;
+    for (BOOL more = Process32FirstW(all, &p); more; more = Process32NextW(all, &p)) {
+        if (wcsicmp(p.szExeFile, name) || !in_session(p.th32ProcessID)) continue;
+        if (!EnumWindows(look_for_copying, p.th32ProcessID)) { done = false; continue; }
+        HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, p.th32ProcessID);
+        if (!h) continue;
+        TerminateProcess(h, 1); // with 1 Windows does not start Explorer again
+        WaitForSingleObject(h, 2000);
+        CloseHandle(h);
+    }
+    CloseHandle(all);
+    return done;
+}
+
+// Programs from the Store, Windows' settings among them, need a part of Explorer. ShellAppRuntime is Windows' own stand-in for it.
+// It quits while an old Explorer is left, and the window frames that belonged to the old one never show again.
+static wchar_t stand_in[MAX_PATH + 24];
+static HANDLE keeper, enough;
+
+static void end_frames(void) {
+    end_all(L"ApplicationFrameHost.exe");
+    end_all(L"SystemSettings.exe");
+}
+
+static unsigned __stdcall keep_stores(void *after_explorer) {
+    bool left = after_explorer;
+    for (DWORD pause = 1000;; pause = min(pause * 2, 60000)) {
+        if (left && end_all(L"explorer.exe")) { left = false; end_frames(); }
+        ULONGLONG start = GetTickCount64();
+        HANDLE on[] = { enough, run(stand_in, nullptr) };
+        bool stop = WaitForMultipleObjects(on[1] ? 2 : 1, on, FALSE, on[1] ? INFINITE : 0) == WAIT_OBJECT_0;
+        if (stop && on[1]) TerminateProcess(on[1], 0);
+        if (on[1]) CloseHandle(on[1]);
+        if (GetTickCount64() - start > 30000) pause = 1000;
+        if (stop || WaitForSingleObject(enough, pause) == WAIT_OBJECT_0) return 0;
+    }
+}
+
+static void start_stores(bool after_explorer) {
+    enough = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    keeper = (HANDLE)_beginthreadex(nullptr, 0, keep_stores, after_explorer ? &keeper : nullptr, 0, nullptr);
+}
+
+static void stop_stores(void) {
+    if (!keeper) return;
+    SetEvent(enough);
+    WaitForSingleObject(keeper, 5000);
+    CloseHandle(keeper);
+    keeper = nullptr;
+}
+
 // ---------------------------------------------------------------- the guard
 
 // One guard at a time: the next one waits until the last has given the taskbar back.
@@ -280,13 +344,9 @@ bool wb_shell_begin(bool now) {
     SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, sizeof m, &m, 0);
     m.iArrange |= ARW_HIDE;
     SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, sizeof m, &m, 0);
-    // Explorer also carries the programs from the Store. This is Windows' own stand-in for it.
-    if (!running(L"ShellAppRuntime.exe", nullptr, 0)) {
-        wchar_t path[MAX_PATH + 24];
-        GetSystemDirectoryW(path, MAX_PATH);
-        wcscat(path, L"\\ShellAppRuntime.exe");
-        stores = run(path, nullptr);
-    }
+    GetSystemDirectoryW(stand_in, MAX_PATH);
+    wcscat(stand_in, L"\\ShellAppRuntime.exe");
+    if (!running(L"ShellAppRuntime.exe", nullptr, 0)) start_stores(now);
     return true;
 }
 
@@ -295,6 +355,8 @@ void wb_shell_run(int32_t part) {
     wchar_t line[MAX_PATH + 32];
     own_line(part == BAR ? L"--bar -1" : L"--desktop", line);
     if (parts[part]) CloseHandle(parts[part]);
+    // The stand-in for Explorer wants to be the first with a desktop window. Ours works with and without that.
+    for (int i = 0; part == DESKTOP && keeper && i < 50 && !GetShellWindow(); i++) Sleep(100);
     parts[part] = run(line, nullptr);
     begun[part] = GetTickCount64();
     if (part != BAR || !signing_in) return;
@@ -331,7 +393,7 @@ void wb_shell_end(int32_t how) {
         parts[i] = nullptr;
     }
     wb_search_quit();
-    if (stores) { TerminateProcess(stores, 0); CloseHandle(stores); stores = nullptr; }
+    if (keeper) { stop_stores(); end_frames(); }
     if (how == 2) wb_shell_entry(0);
     mark(L"RunStuffHasBeenRun", true);
     mark(L"StartupHasBeenRun", true);

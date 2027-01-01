@@ -456,13 +456,22 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, m, wp, lp);
 }
 
+// Windows' stand-in for Explorer has a desktop window too, but shows nothing in it.
+static bool others_desktop(void) {
+    wchar_t path[MAX_PATH] = L"";
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetShellWindow(), &pid);
+    if (pid) process_path(pid, path, MAX_PATH);
+    return pid && !StrStrIW(path, L"\\ShellAppRuntime.exe");
+}
+
 // 1: this is the desktop. 0: a preview, since another program shows the desktop. -1: this program does already.
 int32_t wb_desktop_start(void) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     OleInitialize(nullptr);
     dark_menus();
     WNDCLASSW c = { .lpfnWndProc = proc, .hInstance = GetModuleHandleW(nullptr), .lpszClassName = DESKTOP_CLASS, .hCursor = LoadCursorW(nullptr, IDC_ARROW) };
-    real = !GetShellWindow();
+    real = !others_desktop();
     if (!real && FindWindowW(DESKTOP_CLASS, nullptr)) return -1;
     RegisterClassW(&c);
     top = CreateWindowExW(real ? WS_EX_TOOLWINDOW : 0, DESKTOP_CLASS, real ? L"" : L"Hall: the desktop, as a preview", (real ? WS_POPUP : WS_OVERLAPPEDWINDOW) | WS_CLIPCHILDREN,

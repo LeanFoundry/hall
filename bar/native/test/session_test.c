@@ -93,12 +93,66 @@ static void giving_way(void) {
     DestroyWindow(one);
 }
 
+// A second copy of this test, under a name of its own, stands for the other programs.
+static int other(const wchar_t *how) {
+    if (!wcscmp(how, L"quit")) {
+        HANDLE s = OpenSemaphoreW(SEMAPHORE_MODIFY_STATE, FALSE, L"HallTestStarts");
+        ReleaseSemaphore(s, 1, nullptr);
+        return 2;
+    }
+    if (!wcscmp(how, L"copies")) {
+        RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = DefWindowProcW, .lpszClassName = L"OperationStatusWindow" });
+        CreateWindowW(L"OperationStatusWindow", L"", WS_POPUP | WS_VISIBLE, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    }
+    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"HallTestReady");
+    SetEvent(ready);
+    Sleep(20000);
+    return 0;
+}
+
+static void leftovers(void) {
+    wchar_t self[MAX_PATH], copy[MAX_PATH], line[MAX_PATH + 20];
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, L"HallTestReady"), starts = CreateSemaphoreW(nullptr, 0, 100, L"HallTestStarts");
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    wcscpy(copy, self);
+    wcscpy(wcsrchr(copy, L'\\'), L"\\hall_left_test.exe");
+    CopyFileW(self, copy, FALSE);
+
+    swprintf(line, MAX_PATH + 20, L"\"%ls\" copies", copy);
+    HANDLE p = run(line, nullptr);
+    WaitForSingleObject(ready, 10000);
+    check(!end_all(L"hall_left_test.exe") && WaitForSingleObject(p, 0) == WAIT_TIMEOUT, "an old Explorer that copies files goes on");
+    TerminateProcess(p, 0);
+    WaitForSingleObject(p, 5000);
+    CloseHandle(p);
+    swprintf(line, MAX_PATH + 20, L"\"%ls\" idle", copy);
+    p = run(line, nullptr);
+    WaitForSingleObject(ready, 10000);
+    check(end_all(L"hall_left_test.exe") && WaitForSingleObject(p, 0) == WAIT_OBJECT_0, "one that does nothing ends");
+    CloseHandle(p);
+
+    swprintf(stand_in, MAX_PATH + 24, L"\"%ls\" quit", copy);
+    start_stores(false);
+    check(WaitForSingleObject(starts, 10000) == WAIT_OBJECT_0 && WaitForSingleObject(starts, 10000) == WAIT_OBJECT_0, "the stand-in for Explorer starts again after it quit");
+    stop_stores();
+    Sleep(300);
+    while (WaitForSingleObject(starts, 0) == WAIT_OBJECT_0) {}
+    check(WaitForSingleObject(starts, 2500) == WAIT_TIMEOUT, "and not once Explorer is back");
+    for (int i = 0; i < 20 && !DeleteFileW(copy); i++) Sleep(100);
+    CloseHandle(starts);
+    CloseHandle(ready);
+}
+
 int main(void) {
+    int n = 0;
+    wchar_t **words = CommandLineToArgvW(GetCommandLineW(), &n);
+    if (n > 1) return other(words[1]);
     CoInitialize(nullptr);
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTestShell");
     programs();
     entries();
     giving_way();
+    leftovers();
     check(running(L"session_test.exe", nullptr, 0) && !running(L"no such program.exe", nullptr, 0), "programs of this session");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTestShell");
     printf("%d checks, %d failed\n", checks, failed);
