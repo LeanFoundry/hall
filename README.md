@@ -187,7 +187,7 @@ Remove-ItemProperty "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon
 
 ## Build
 
-On Windows you need Git Bash, MinGW GCC 15 on the `PATH`, and WSL with `curl`, clang, lld, Python 3 and `libLLVM-21.so` (`libllvm21` in Ubuntu 26.04). The build uses Blood 0.0.30: the one installed in WSL if it has that version, otherwise it fetches it into `~/.hall` the first time.
+On Windows you need Git Bash, MinGW GCC 15 on the `PATH`, and WSL with `curl`, clang, lld, Python 3 and `libLLVM-21.so` (`libllvm21` in Ubuntu 26.04). The build uses the Blood installed in WSL. If that is not the version named in `tools/blood.sh`, it asks: move Hall to your newer version, or download the named one into `~/.hall`. Without a terminal it stops; answer with `wsl env BLOOD_CHOICE=download sh tools/blood.sh`, or `port`.
 
 ```sh
 tools/build.sh                # build/hall.exe, from Git Bash

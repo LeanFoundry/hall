@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 here=$(pwd -W)
 drive=$(printf %.1s "$here" | tr A-Z a-z)
 if [ "${1:-}" != c ]; then
+    # First alone and without a time limit, since it may ask which compiler to use.
+    MSYS_NO_PATHCONV=1 wsl.exe ${WSL_DISTRO:+-d "$WSL_DISTRO"} -- sh "/mnt/$drive${here#?:}/tools/blood.sh"
     MSYS_NO_PATHCONV=1 timeout 110 wsl.exe ${WSL_DISTRO:+-d "$WSL_DISTRO"} -- sh "/mnt/$drive${here#?:}/tools/emit.sh"
 fi
 mkdir -p build

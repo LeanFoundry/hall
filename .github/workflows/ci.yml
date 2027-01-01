@@ -12,9 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container: ubuntu:26.04
+    env:
+      BLOOD_CHOICE: download
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git libllvm21 lld python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: sh tools/blood_test.sh
       - run: sh tools/test.sh
       - run: sh tools/emit.sh
       - name: Collect the licenses of what goes into the program
