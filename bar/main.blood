@@ -433,7 +433,7 @@ fn on_right(mut s: State, ev: Event, at: Option<Spot>) needs { Host, std.sys.Env
             return
         }
     }
-    bar_menu(mut s, x, info.y)
+    bar_menu(s, x, info.y)
 }
 
 fn app_menu(mut s: State, x: i32, y: i32, i: u64) needs { Host, std.sys.Env, std.sys.Fs } {
@@ -455,23 +455,8 @@ fn app_menu(mut s: State, x: i32, y: i32, i: u64) needs { Host, std.sys.Env, std
 
 const HEIGHTS: [i64; 6] = [24, 28, 36, 42, 48, 56]
 
-fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs } {
-    let names: Vec<str> = ["Micro", "Tiny", "Very small", "Small", "Normal", "Large"]
-    let items = ">Bar height"
-    for i in 0..6 {
-        let mark = if HEIGHTS[i] == s.config.height { "*" } else { "" }
-        items.push("\n\t${mark}${names[i]} (${HEIGHTS[i]} px)")
-    }
-    // One entry per program, those on the bar first.
-    let programs: Vec<str> = []
-    for t in s.shown { if !programs.contains(t.exe) { programs.push(t.exe.clone()) } }
-    let on_bar = programs.len()
-    for t in s.hidden { if !programs.contains(t.exe) { programs.push(t.exe.clone()) } }
-    items.push("\n>Tray icons on the bar")
-    if programs.len() == 0 { items.push("\n\t~${if s.live { "No icons yet" } else { "Not in the preview" }}") }
-    for i in 0..programs.len() { items.push("\n\t${if i < on_bar { "*" } else { "" }}${programs[i]}") }
-    let after: i64 = 8 + (if programs.len() == 0 { 1 } else { programs.len().to_i64() })
-    items.push("\n-\nSearch  (Alt+Space)\nTask Manager\nDisk usage\nSettings")
+fn bar_menu(s: State, x: i32, y: i32) needs { Host } {
+    let items = "Search  (Alt+Space)\nTask Manager\nDisk usage\nSettings"
     let starts = s.live && Host.autostart(-1)
     let folders = s.live && Host.folders(-1)
     if s.live {
@@ -480,31 +465,17 @@ fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs 
     }
     items.push(if s.live { "\n-\nQuit and show the Windows taskbar" } else { "\n-\nClose the preview" })
     let pick = Host.menu(x, y, std.bytes.of_str(items)).to_i64()
-    if pick >= 1 && pick <= 6 {
-        s.config.height = HEIGHTS[(pick - 1).to_u64()]
-        save(mut s)
-        load_bars(mut s)
-    } else if pick >= 8 && pick < after && programs.len() > 0 {
-        let exe = programs[(pick - 8).to_u64()].clone()
-        let kept: Vec<str> = []
-        for t in s.config.tray { if t != exe { kept.push(t.clone()) } }
-        if (pick - 8).to_u64() >= on_bar { kept.push(exe) }
-        s.config.tray = kept
-        save(mut s)
-        load_tray(mut s)
-    } else if pick == after + 1 {
-        Host.search(1)
-    } else if pick == after + 2 {
+    if pick == 0 { Host.search(1) } else if pick == 1 {
         Host.launch(std.bytes.of_str("Hall.Tasks"), [])
-    } else if pick == after + 3 {
+    } else if pick == 2 {
         Host.launch(std.bytes.of_str("Hall.Disk"), [])
-    } else if pick == after + 4 {
+    } else if pick == 3 {
         Host.launch(std.bytes.of_str("Hall.Settings"), [])
-    } else if s.live && pick == after + 5 {
+    } else if s.live && pick == 4 {
         let _ = Host.autostart(if starts { 0 } else { 1 })
-    } else if s.live && pick == after + 6 {
+    } else if s.live && pick == 5 {
         let _ = Host.folders(if folders { 0 } else { 1 })
-    } else if pick > after + 4 {
+    } else if pick > 3 {
         let _ = Host.close_running()
     }
 }

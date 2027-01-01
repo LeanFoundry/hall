@@ -26,7 +26,7 @@ fn on_shortcut(mut s: State, which: i32) needs { Host, std.sys.Env, std.sys.Fs }
     match keys[which.to_u64()].act {
         .Start => Host.search(2)
         .Search => Host.search(1)
-        .Menu => bar_menu(mut s, s.bars[0].x, s.bars[0].y)
+        .Menu => bar_menu(s, s.bars[0].x, s.bars[0].y)
         .Files => Host.launch(std.bytes.of_str("Hall.Files"), [])
         .Run => Host.launch(std.bytes.of_str("Hall.Run"), [])
         .Settings => Host.open(std.bytes.of_str("ms-settings:"), 0)
