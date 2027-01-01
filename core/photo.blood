@@ -1,0 +1,107 @@
+/// The photo viewer's rules: how large the picture is shown and where, which one comes next, and where the buttons lie.
+namespace core.photo
+
+/// `zoom` `.None` fits the picture into the window. `x` and `y` are how far its middle is from the middle of the window.
+@derive(Copy)
+pub struct Look { pub zoom: Option<f64>, pub x: f64, pub y: f64 }
+
+/// The picture as it is drawn: its scale and its top left corner.
+@derive(Copy)
+pub struct Spot { pub zoom: f64, pub x: f64, pub y: f64 }
+
+pub const FITTED: Look = Look { zoom: .None, x: 0.0, y: 0.0 }
+const CLOSEST: f64 = 32.0
+
+fn lower(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+fn higher(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+
+/// A small picture is not enlarged.
+pub fn fit(width: f64, height: f64, across: f64, down: f64) -> f64 { lower(lower(across / width, down / height), 1.0) }
+
+/// Up to the picture's own edge, and not at all where it fits.
+pub fn kept(off: f64, size: f64, area: f64) -> f64 {
+    let most = higher((size - area) / 2.0, 0.0)
+    higher(lower(off, most), 0.0 - most)
+}
+
+pub fn spot(l: Look, width: f64, height: f64, across: f64, down: f64) -> Spot {
+    let zoom = l.zoom ?? fit(width, height, across, down)
+    let w = width * zoom
+    let h = height * zoom
+    Spot { zoom, x: (across - w) / 2.0 + kept(l.x, w, across), y: (down - h) / 2.0 + kept(l.y, h, down) }
+}
+
+/// Shows the picture at `zoom`; what is under `px`, `py` stays there. Beside the picture its nearest edge counts.
+pub fn zoom_at(l: Look, zoom: f64, px: f64, py: f64, width: f64, height: f64, across: f64, down: f64) -> Look {
+    let s = spot(l, width, height, across, down)
+    let u = higher(lower((px - s.x) / s.zoom, width), 0.0)
+    let v = higher(lower((py - s.y) / s.zoom, height), 0.0)
+    Look {
+        zoom: .Some(zoom)
+        x: kept(px - u * zoom - (across - width * zoom) / 2.0, width * zoom, across)
+        y: kept(py - v * zoom - (down - height * zoom) / 2.0, height * zoom, down)
+    }
+}
+
+/// `delta` is 120 for a notch of the wheel. Smaller than fitted there is nothing to see, so the picture is fitted again there.
+pub fn wheel(l: Look, delta: i64, px: f64, py: f64, width: f64, height: f64, across: f64, down: f64) -> Look {
+    let part = delta.to_f64() / 600.0
+    let now = spot(l, width, height, across, down).zoom
+    let zoom = lower(if delta > 0 { now * (1.0 + part) } else { now / (1.0 - part) }, CLOSEST)
+    if delta < 0 && zoom <= fit(width, height, across, down) { return FITTED }
+    zoom_at(l, zoom, px, py, width, height, across, down)
+}
+
+/// The slide show starts again after the last one.
+pub fn after(at: u64, count: u64) -> u64 { if at + 1 < count { at + 1 } else { 0 } }
+
+/// The picture to read while this one is looked at: the next in the direction the user came from `last`.
+pub fn neighbor(last: u64, at: u64, count: u64) -> Option<u64> {
+    let on = at + 1 < count
+    if at < last && at > 0 { return .Some(at - 1) }
+    if on { return .Some(at + 1) }
+    if at > 0 { return .Some(at - 1) }
+    .None
+}
+
+pub fn percent(zoom: f64) -> i64 { (zoom * 100.0 + 0.5).to_i64() }
+
+// ---------------------------------------------------------------- the window
+
+@derive(Copy, Eq)
+pub enum Part { Minimize, Maximize, Close, Before, Turn, Print, Next, View }
+
+@derive(Copy)
+pub struct Box { pub part: Part, pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+pub const TOP: i64 = 34
+pub const KEY: i64 = 44
+
+/// `full`: the picture alone, without the title row. The buttons over the picture come before it, as a click finds the first.
+pub fn layout(width: i64, height: i64, scale: i64, full: bool) -> Vec<Box> {
+    let out: Vec<Box> = []
+    let top = if full { 0 } else { core.metrics.px(TOP, scale) }
+    if !full {
+        let button = core.metrics.px(42, scale)
+        out.push(Box { part: .Close, x: width - button, y: 0, width: button, height: top })
+        out.push(Box { part: .Maximize, x: width - button * 2, y: 0, width: button, height: top })
+        out.push(Box { part: .Minimize, x: width - button * 3, y: 0, width: button, height: top })
+    }
+    let key = core.metrics.px(KEY, scale)
+    let parts: [Part; 4] = [.Before, .Turn, .Print, .Next]
+    for i in 0..4 {
+        out.push(Box { part: parts[i], x: width / 2 + (i.to_i64() - 2) * key, y: height - key - core.metrics.px(18, scale), width: key, height: key })
+    }
+    out.push(Box { part: .View, x: 0, y: top, width, height: height - top })
+    out
+}
+
+pub fn hit(boxes: Vec<Box>, x: i64, y: i64) -> Option<Part> {
+    for b in boxes { if x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height { return .Some(b.part) } }
+    .None
+}
+
+pub fn find(boxes: Vec<Box>, part: Part) -> Option<Box> {
+    for b in boxes { if b.part == part { return .Some(b) } }
+    .None
+}

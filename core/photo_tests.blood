@@ -1,0 +1,61 @@
+namespace core.photo
+
+fn near(a: f64, b: f64) -> bool { a - b < 0.001 && b - a < 0.001 }
+
+test "a picture is fitted, and a small one keeps its size" {
+    let s = spot(FITTED, 4000.0, 2000.0, 1000.0, 800.0)
+    assert near(s.zoom, 0.25)
+    assert near(s.x, 0.0)
+    assert near(s.y, 150.0)
+    let small = spot(FITTED, 100.0, 50.0, 1000.0, 800.0)
+    assert near(small.zoom, 1.0)
+    assert near(small.x, 450.0)
+}
+
+test "a picture moves up to its edges only" {
+    assert near(kept(900.0, 2000.0, 1000.0), 500.0)
+    assert near(kept(0.0 - 900.0, 2000.0, 1000.0), 0.0 - 500.0)
+    assert near(kept(20.0, 2000.0, 1000.0), 20.0)
+    assert near(kept(20.0, 500.0, 1000.0), 0.0)
+}
+
+test "what is under the pointer stays there" {
+    let before = spot(FITTED, 4000.0, 3000.0, 1000.0, 750.0)
+    let now = spot(zoom_at(FITTED, 1.0, 300.0, 200.0, 4000.0, 3000.0, 1000.0, 750.0), 4000.0, 3000.0, 1000.0, 750.0)
+    assert near(now.zoom, 1.0)
+    assert near((300.0 - before.x) / before.zoom, (300.0 - now.x) / now.zoom)
+    assert near((200.0 - before.y) / before.zoom, (200.0 - now.y) / now.zoom)
+}
+
+test "the wheel zooms in steps and ends fitted" {
+    let l = wheel(FITTED, 120, 10.0, 10.0, 4000.0, 3000.0, 1000.0, 750.0)
+    assert near(l.zoom ?? 0.0, 0.3)
+    let back = wheel(l, 0 - 120, 10.0, 10.0, 4000.0, 3000.0, 1000.0, 750.0)
+    assert back.zoom == .None
+    for i in 0..60 { l = wheel(l, 120, 10.0, 10.0, 4000.0, 3000.0, 1000.0, 750.0) }
+    assert near(l.zoom ?? 0.0, 32.0)
+}
+
+test "the next picture to read lies in the direction of travel" {
+    assert neighbor(0, 0, 4) == .Some(1)
+    assert neighbor(0, 1, 4) == .Some(2)
+    assert neighbor(2, 1, 4) == .Some(0)
+    assert neighbor(2, 3, 4) == .Some(2)
+    assert neighbor(3, 0, 4) == .Some(1)
+    assert neighbor(0, 0, 1) == .None
+    assert neighbor(0, 0, 0) == .None
+    assert after(2, 3) == 0
+    assert after(0, 3) == 1
+    assert after(0, 0) == 0
+}
+
+test "buttons lie over the picture in the middle, full screen has no title row" {
+    let boxes = layout(1000, 700, 100, false)
+    assert hit(boxes, 500, 660) == .Some(.Print)
+    assert hit(boxes, 430, 660) == .Some(.Before)
+    assert hit(boxes, 500, 300) == .Some(.View)
+    assert hit(boxes, 990, 5) == .Some(.Close)
+    assert hit(boxes, 300, 5) == .None
+    let full = layout(1000, 700, 100, true)
+    assert hit(full, 990, 5) == .Some(.View)
+}
