@@ -12,6 +12,7 @@
 #include <roapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <windows.ui.notifications.h>
 #include <winstring.h>
 #include <wlanapi.h>
@@ -420,7 +421,9 @@ static void name_of(const wchar_t *id, wchar_t *out, int cap) {
     wchar_t shown_name[200] = L"";
     size = sizeof shown_name;
     if (RegGetValueW(HKEY_CURRENT_USER, path, L"DisplayName", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, shown_name, &size) && RegGetValueW(HKEY_LOCAL_MACHINE, path, L"DisplayName", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, shown_name, &size)) return;
-    if (shown_name[0] && shown_name[0] != L'@') lstrcpynW(out, shown_name, cap);
+    // Windows' own senders name a text in a program's resources: "@file,-number" or "@{file?resource}".
+    if (shown_name[0] == L'@' && FAILED(SHLoadIndirectString(shown_name, shown_name, 200, nullptr))) return;
+    if (shown_name[0]) lstrcpynW(out, shown_name, cap);
 }
 
 static int64_t newest;  // the last notification a pop-up was made for

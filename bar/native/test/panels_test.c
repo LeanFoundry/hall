@@ -97,6 +97,12 @@ int main(void) {
     look(L"Windows.SystemToast.WiFiNetworkManager", &edge, &wireless);
     check(wireless != none && wireless != update, "a picture inside Windows' resources");
 
+    wchar_t named[200];
+    name_of(L"Windows.SystemToast.LowDisk", named, 200);
+    check(named[0] && named[0] != L'@' && wcsncmp(named, L"Windows.SystemToast", 19), "the name that Windows keeps in a program's resources");
+    name_of(L"Hall.Test.Nobody", named, 200);
+    check(!wcscmp(named, L"Hall.Test.Nobody"), "a sender without a name keeps its id");
+
     check(!wb_panels_news(), "no pop-ups of our own beside Explorer");
     alone = true;
     wb_panels_news();
