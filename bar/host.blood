@@ -18,7 +18,7 @@ pub const EV_RIGHT: i32 = 9
 pub const EV_MIDDLE: i32 = 10
 pub const EV_WHEEL: i32 = 11
 pub const EV_FLASH: i32 = 12
-/// From the search window: open or close it (data 1: only open it, 2: as Start), text changed, key x with data Ctrl 1 + Shift 2, focus lost, apps listed.
+/// To the bar: shortcut x of core.keys. From the search window: open or close it (data 1: only open it, 2: as Start), text changed, key x with data Ctrl 1 + Shift 2, focus lost, apps listed.
 pub const EV_HOTKEY: i32 = 13
 pub const EV_TEXT: i32 = 14
 pub const EV_KEY: i32 = 15
@@ -88,6 +88,14 @@ pub extern service Host {
     fn foreground() -> i64 = "wb_foreground"
     fn act(window: i64, what: i32) = "wb_act"
     fn launch(key: [u8], exe: [u8]) = "wb_launch"
+
+    fn hotkey(id: i32, key: i32, mods: i32) = "wb_hotkey"
+    fn window_place(window: i64, mut out: BarInfo) = "wb_window_place"
+    fn window_move(window: i64, to: BarInfo) = "wb_window_move"
+    fn window_resizes(window: i64) -> bool = "wb_window_resizes"
+    fn window_there(window: i64) -> bool = "wb_window_there"
+    fn work(i: i32, mut out: BarInfo) = "wb_work"
+    fn next_language() = "wb_next_language"
 
     fn tray() -> i32 = "wb_tray"
     fn tray_icon(i: i32, mut out: IconInfo) = "wb_tray_icon"

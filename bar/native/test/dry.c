@@ -6,6 +6,11 @@ static void say(const char *what, long long a, long long b) { fprintf(stderr, "%
 
 void __wrap_wb_act(int64_t window, int32_t what) { say("act", window != 0, what); }
 void __wrap_wb_launch(const uint8_t *, size_t, const uint8_t *exe, size_t n) { fprintf(stderr, "launch %.*s\n", (int)n, exe); fflush(stderr); }
+void __wrap_wb_window_move(int64_t window, const BarInfo *to) { fprintf(stderr, "move %d: %d %d %d %d how %d\n", window != 0, to->x, to->y, to->width, to->height, to->scale); fflush(stderr); }
+// DRY_FRONT: the class of the window that counts as the one in front.
+int64_t __real_wb_foreground(void);
+int64_t __wrap_wb_foreground(void) { const char *class = getenv("DRY_FRONT"); return class ? (int64_t)(intptr_t)FindWindowA(class, nullptr) : __real_wb_foreground(); }
+void __wrap_wb_next_language(void) { say("next_language", 0, 0); }
 void __wrap_wb_win_key(int32_t key) { say("win_key", key, 0); }
 void __wrap_wb_set_volume(int32_t percent) { say("volume", percent, 0); }
 void __wrap_wb_toggle_mute(void) { say("mute", 0, 0); }

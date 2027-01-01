@@ -6,6 +6,7 @@
 /// hall --bar N  the bar itself, started by a guard; N is the taskbar state to restore, -1 without Explorer
 /// hall --search the search window and Start, started by the bar; with "show" or "start" one of them opens at once
 /// hall --files [folder]  the file manager
+/// hall --run   Windows' own "Run" window
 /// hall --tasks Task Manager
 /// hall --disk [X:]  what takes the room on a drive
 /// hall --photo [FILE]  a picture and the others of its folder
@@ -30,6 +31,8 @@ pub fn main() -> u8 {
             search(if args.len() < 2 { 0 } else if args[1] == "start" { 2 } else if args[1] == "show" { 1 } else { 0 })
         } else if mode == "--files" {
             files(if args.len() > 1 { args[1].clone() } else { "" })
+        } else if mode == "--run" {
+            Host.tasks_run()
         } else if mode == "--tasks" {
             tasks(args.len() > 1 && args[1] == "again")
         } else if mode == "--disk" {
@@ -124,11 +127,14 @@ fn run(live: bool, state: i32) -> u8 needs { Host, std.sys.Env, std.sys.Fs } {
         status: Status { volume: -1, muted: 0, network: 0, battery: -1, charging: 0 }
         theme: Theme { light: 0, accent: 0xFF0078D4 }
         clock: "", checked: 0, hover: .None, since: 0, quiet: false, press: .None, press_x: 0, dragged: false
-        panel: .Closed, panel_bar: 0, in_panel: false, cells: [], cell: .None, view: no_view(), dirty: true
+        panel: .Closed, panel_bar: 0, in_panel: false, cells: [], cell: .None, view: no_view(), away: [], places: [], dirty: true
     }
     load_status(mut s)
     load_bars(mut s)
-    if live { Host.search(0) }
+    if live {
+        Host.search(0)
+        start_keys()
+    }
     let code: u8 = 0
     loop {
         if Host.now() - s.checked >= 1000 { load_status(mut s) }
@@ -176,6 +182,8 @@ fn handle(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
     } else if ev.kind == EV_FLASH {
         if ev.data != s.foreground && !s.flashing.contains(ev.data) { s.flashing.push(ev.data) }
         s.dirty = true
+    } else if ev.kind == EV_HOTKEY {
+        on_shortcut(mut s, ev.x)
     } else if ev.surface == PANEL {
         if is_view(s.panel) { on_view(mut s, ev) } else { on_panel(mut s, ev) }
     } else if ev.surface >= 0 && ev.surface.to_u64() < s.bars.len() {

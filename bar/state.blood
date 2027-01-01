@@ -47,6 +47,9 @@ pub struct State {
     pub cells: Vec<Cell>
     pub cell: Option<u64>
     pub view: View
+    /// The windows that Win+D put away, and where those at an edge stood before.
+    pub away: Vec<i64>
+    pub places: Vec<Put>
     pub dirty: bool
 }
 

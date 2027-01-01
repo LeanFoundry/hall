@@ -1,0 +1,70 @@
+/// The shortcuts that Explorer answers in Windows, and Hall where there is no Explorer.
+namespace core.keys
+
+@derive(Copy, Eq, Show)
+pub enum Do {
+    Start
+    Search
+    Menu
+    Files
+    Run
+    Settings
+    Network
+    Calendar
+    Project
+    Magnify
+    Language
+    /// Put all windows away, or bring them back.
+    Desktop
+    Minimize
+    Restore
+    /// A button of the bar, and a new window of its program.
+    App(u64)
+    Another(u64)
+    Snap(core.snap.Arrow)
+    /// To the screen on that side.
+    Carry(core.snap.Arrow)
+}
+
+/// `mods`: Alt 1, Ctrl 2, Shift 4, the Windows key 8, as Windows counts them.
+@derive(Copy)
+pub struct Key { pub vk: u32, pub mods: i64, pub act: Do }
+
+const CTRL: i64 = 2
+const SHIFT: i64 = 4
+const WIN: i64 = 8
+const ZERO: u32 = '0'
+
+pub fn all() -> Vec<Key> {
+    let out: Vec<Key> = [
+        Key { vk: 0x1B, mods: CTRL, act: .Start }
+        Key { vk: 'S', mods: WIN, act: .Search }
+        Key { vk: 'Q', mods: WIN, act: .Search }
+        Key { vk: 'X', mods: WIN, act: .Menu }
+        Key { vk: 'E', mods: WIN, act: .Files }
+        Key { vk: 'R', mods: WIN, act: .Run }
+        Key { vk: 'I', mods: WIN, act: .Settings }
+        Key { vk: 'A', mods: WIN, act: .Network }
+        Key { vk: 'N', mods: WIN, act: .Calendar }
+        Key { vk: 'P', mods: WIN, act: .Project }
+        Key { vk: 0xBB, mods: WIN, act: .Magnify }
+        Key { vk: 0x6B, mods: WIN, act: .Magnify }
+        Key { vk: 0x20, mods: WIN, act: .Language }
+        Key { vk: 'D', mods: WIN, act: .Desktop }
+        Key { vk: 'M', mods: WIN, act: .Minimize }
+        Key { vk: 'M', mods: WIN + SHIFT, act: .Restore }
+        Key { vk: 0x25, mods: WIN, act: .Snap(.Left) }
+        Key { vk: 0x27, mods: WIN, act: .Snap(.Right) }
+        Key { vk: 0x26, mods: WIN, act: .Snap(.Up) }
+        Key { vk: 0x28, mods: WIN, act: .Snap(.Down) }
+        Key { vk: 0x25, mods: WIN + SHIFT, act: .Carry(.Left) }
+        Key { vk: 0x27, mods: WIN + SHIFT, act: .Carry(.Right) }
+    ]
+    // 1 to 9 are the first nine buttons, 0 is the tenth.
+    for i in 0..10 {
+        let vk = ZERO + (i.to_u32() + 1) % 10
+        out.push(Key { vk, mods: WIN, act: .App(i) })
+        out.push(Key { vk, mods: WIN + SHIFT, act: .Another(i) })
+    }
+    out
+}

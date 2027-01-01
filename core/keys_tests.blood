@@ -1,0 +1,40 @@
+namespace core.keys
+
+fn of(vk: u32, mods: i64) -> Option<Do> {
+    for k in all() { if k.vk == vk && k.mods == mods { return .Some(k.act) } }
+    .None
+}
+
+test "every combination stands for one thing" {
+    let keys = all()
+    for i in 0..keys.len() {
+        for j in 0..i { assert !(keys[i].vk == keys[j].vk && keys[i].mods == keys[j].mods) }
+    }
+}
+
+test "the digits are the buttons in their order, and 0 is the tenth" {
+    assert of('1', 8) == .Some(.App(0))
+    assert of('9', 8) == .Some(.App(8))
+    assert of('0', 8) == .Some(.App(9))
+    assert of('2', 12) == .Some(.Another(1))
+}
+
+test "the lock and the keys of programs are left alone" {
+    assert of('L', 8) is .None
+    assert of('D', 0) is .None
+    assert of('D', 2) is .None
+}
+
+test "the screen beside a screen, and none past the last" {
+    let screens: Vec<core.snap.Area> = [
+        core.snap.Area { x: 0, y: 0, width: 1920, height: 1040 }
+        core.snap.Area { x: 1920, y: -200, width: 2560, height: 1400 }
+        core.snap.Area { x: -1280, y: 0, width: 1280, height: 1000 }
+    ]
+    assert core.snap.beside(screens, 0, .Right) == 1
+    assert core.snap.beside(screens, 0, .Left) == 2
+    assert core.snap.beside(screens, 1, .Right) == 1
+    assert core.snap.beside(screens, 1, .Left) == 0
+    assert core.snap.screen_of(screens, core.snap.Area { x: 1800, y: 10, width: 400, height: 300 }) == 1
+    assert core.snap.screen_of(screens, core.snap.Area { x: -5000, y: 10, width: 400, height: 300 }) == 0
+}

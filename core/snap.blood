@@ -76,6 +76,35 @@ pub fn next(z: Zone, arrow: Arrow) -> Zone {
     }
 }
 
+/// The screen that holds the middle of `a`, or the first.
+pub fn screen_of(screens: [Area], a: Area) -> u64 {
+    let x = a.x + a.width / 2
+    let y = a.y + a.height / 2
+    for i in 0..screens.len() {
+        let s = screens[i]
+        if x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height { return i }
+    }
+    0
+}
+
+/// The nearest screen at the left or the right of screen `from`, or that one itself.
+pub fn beside(screens: [Area], from: u64, arrow: Arrow) -> u64 {
+    let best = from
+    let least: i64 = 0
+    for i in 0..screens.len() {
+        let way = screens[i].x - screens[from].x
+        let far = if arrow == .Left { 0 - way } else { way }
+        if far > 0 && (best == from || far < least) {
+            best = i
+            least = far
+        }
+    }
+    best
+}
+
+/// A window in the middle of a screen, for one that never stood free.
+pub fn middle(work: Area) -> Area { Area { x: work.x + work.width / 8, y: work.y + work.height / 8, width: work.width * 3 / 4, height: work.height * 3 / 4 } }
+
 /// The same place on another screen.
 pub fn carried(a: Area, from: Area, to: Area) -> Area {
     let width = if a.width > to.width { to.width } else { a.width }

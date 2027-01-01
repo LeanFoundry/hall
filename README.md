@@ -156,6 +156,20 @@ Hall can take the place of Explorer, which draws the taskbar, the desktop and th
 
 If a part of Hall fails, Hall starts it again. After the third time in a row Explorer comes back by itself, also for the next sign-in. Quitting Hall brings Explorer back until the next sign-in.
 
+Explorer's shortcuts belong to Hall then:
+
+| Keys | What they do |
+| --- | --- |
+| Win, Ctrl+Esc | Start |
+| Win+S, Win+Q | Search |
+| Win+E, Win+R, Win+I | Files, Run, Windows' settings |
+| Win+A, Win+N, Win+X | Network, calendar with notifications, the bar's menu |
+| Win+1 to 0, with Shift | The buttons on the bar; a new window of that program |
+| Win+arrows | Halves and quarters of the screen, full screen, minimize |
+| Win+Shift+left or right | To the next screen |
+| Win+D, Win+M, Win+Shift+M | Put all windows away, and bring them back |
+| Win+P, Win+plus, Win+space | Projector, Magnifier, next keyboard language |
+
 **If the screen stays empty**, for example because `hall.exe` was moved: press Ctrl+Alt+Del, choose Task Manager, run `explorer.exe`. To undo the switch without Hall, run this in PowerShell and sign in again:
 
 ```powershell
@@ -178,6 +192,7 @@ build/desktop_test.exe        # drawing the desktop's picture on two screens
 build/setup_test.exe          # the folder switch and "Open with", on registry keys of its own
 build/session_test.exe        # the sign-in entry and the sign-in programs, on registry keys of its own
 build/tray_test.exe           # the space for other programs' bars
+build/keys_test.exe           # placing windows for the shortcuts
 ```
 
 `core/` decides sizes, layout, grouping and settings. `bar/*.blood` is the event loop and drawing. `bar/native/` talks to Windows.

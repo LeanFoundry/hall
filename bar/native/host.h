@@ -47,6 +47,7 @@ extern int bar_count;
 extern bool live;
 extern bool alone; // Explorer does not run: its other duties are the bar's too
 extern bool windows_dirty, tray_dirty;
+extern HWND listener; // hears what Windows tells every program, and the shortcuts
 
 extern void (*at_rest)(void); // called when the window has not been drawn for a while
 

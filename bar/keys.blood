@@ -1,0 +1,143 @@
+/// What the shortcuts do while there is no Explorer.
+namespace bar
+
+/// Where a window stood before it was put to an edge.
+@derive(Copy)
+pub struct Put { pub window: i64, pub area: core.snap.Area }
+
+/// How a window is shown, in `scale` of its place.
+const NORMAL: i32 = 0
+const FULL: i32 = 1
+const LOW: i32 = 2
+/// Only for `window_move`: back from full screen or the bar, and the same without the keyboard.
+const BACK: i32 = 3
+const QUIETLY: i32 = 4
+
+fn start_keys() needs { Host } {
+    let keys = core.keys.all()
+    for i in 0..keys.len() { Host.hotkey(i.to_i32(), keys[i].vk.to_i32(), keys[i].mods.to_i32()) }
+}
+
+fn on_shortcut(mut s: State, which: i32) needs { Host, std.sys.Env, std.sys.Fs } {
+    let keys = core.keys.all()
+    if which < 0 || which.to_u64() >= keys.len() { return }
+    let was = s.panel
+    close_panel(mut s)
+    match keys[which.to_u64()].act {
+        .Start => Host.search(2)
+        .Search => Host.search(1)
+        .Menu => bar_menu(mut s, s.bars[0].x, s.bars[0].y)
+        .Files => Host.launch(std.bytes.of_str("Hall.Files"), [])
+        .Run => Host.launch(std.bytes.of_str("Hall.Run"), [])
+        .Settings => Host.open(std.bytes.of_str("ms-settings:"), 0)
+        .Network => toggle_view(mut s, was, .Network, 0)
+        .Calendar => toggle_view(mut s, was, .Calendar, 0)
+        .Project => Host.open(std.bytes.of_str("DisplaySwitch.exe"), 0)
+        .Magnify => Host.open(std.bytes.of_str("Magnify.exe"), 0)
+        .Language => Host.next_language()
+        .Desktop => if !put_away(mut s) { bring_back(mut s) }
+        .Minimize => { let _ = put_away(mut s) }
+        .Restore => bring_back(mut s)
+        .App(i) => if i < s.buttons.len() { click(mut s, Spot { surface: 0, part: .App(i) }) }
+        .Another(i) => if i < s.buttons.len() { start(s.buttons[i]) }
+        .Snap(arrow) => snap(mut s, arrow)
+        .Carry(arrow) => carry(s, arrow)
+    }
+}
+
+fn place_of(window: i64) -> BarInfo needs { Host } {
+    let p = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+    Host.window_place(window, mut p)
+    p
+}
+
+fn area_of(p: BarInfo) -> core.snap.Area { core.snap.Area { x: p.x.to_i64(), y: p.y.to_i64(), width: p.width.to_i64(), height: p.height.to_i64() } }
+
+fn move_to(window: i64, a: core.snap.Area, how: i32) needs { Host } {
+    Host.window_move(window, BarInfo { x: a.x.to_i32(), y: a.y.to_i32(), width: a.width.to_i32(), height: a.height.to_i32(), scale: how })
+}
+
+/// Minimizes every window. False when none was open.
+fn put_away(mut s: State) -> bool needs { Host } {
+    let open: Vec<i64> = []
+    for b in s.buttons { for h in b.windows { if place_of(h).scale != LOW { open.push(h) } } }
+    if open.len() == 0 { return false }
+    for h in open { Host.act(h, 1) }
+    // The one in front comes back last, so that it is in front again.
+    s.away = []
+    for h in open { if h != s.foreground { s.away.push(h) } }
+    if open.contains(s.foreground) { s.away.push(s.foreground) }
+    true
+}
+
+fn bring_back(mut s: State) needs { Host } {
+    let n = s.away.len()
+    for i in 0..n {
+        let h = s.away[i]
+        if place_of(h).scale != LOW { continue }
+        if i + 1 == n { Host.act(h, 0) } else { Host.window_move(h, BarInfo { x: 0, y: 0, width: 0, height: 0, scale: QUIETLY }) }
+    }
+    s.away = []
+}
+
+fn work_areas(s: State) -> Vec<core.snap.Area> needs { Host } {
+    let out: Vec<core.snap.Area> = []
+    for i in 0..s.bars.len() {
+        let w = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+        Host.work(i.to_i32(), mut w)
+        out.push(area_of(w))
+    }
+    out
+}
+
+/// The window in front, when it is one of those on the bar.
+fn front(s: State) -> Option<i64> needs { Host } {
+    let h = Host.foreground()
+    for b in s.buttons { if b.windows.contains(h) { return .Some(h) } }
+    .None
+}
+
+fn snap(mut s: State, arrow: core.snap.Arrow) needs { Host } {
+    let .Some(h) = front(s) else { return }
+    let p = place_of(h)
+    if p.scale == LOW { return }
+    let screens = work_areas(s)
+    let now = area_of(p)
+    let work = screens[core.snap.screen_of(screens, now)]
+    let zone = core.snap.zone_of(now, work, p.scale == FULL)
+    let to = core.snap.next(zone, arrow)
+    if to == zone { return }
+    if to == .Low {
+        Host.act(h, 1)
+        return
+    }
+    // A window of a fixed size can only be put away.
+    if !Host.window_resizes(h) { return }
+    if zone == .Free {
+        let kept: Vec<Put> = []
+        for one in s.places { if one.window != h && Host.window_there(one.window) { kept.push(one) } }
+        kept.push(Put { window: h, area: now })
+        s.places = kept
+    }
+    if to == .Full { move_to(h, work, FULL) } else if to != .Free { move_to(h, core.snap.area(to, work), NORMAL) } else if zone == .Full { move_to(h, work, BACK) } else {
+        let free = core.snap.middle(work)
+        for one in s.places { if one.window == h { free = core.snap.carried(one.area, work, work) } }
+        move_to(h, free, NORMAL)
+    }
+}
+
+fn carry(s: State, arrow: core.snap.Arrow) needs { Host } {
+    let .Some(h) = front(s) else { return }
+    let p = place_of(h)
+    if p.scale == LOW { return }
+    let screens = work_areas(s)
+    let now = area_of(p)
+    let from = core.snap.screen_of(screens, now)
+    let to = core.snap.beside(screens, from, arrow)
+    if to == from { return }
+    let zone = core.snap.zone_of(now, screens[from], p.scale == FULL)
+    if zone == .Full {
+        move_to(h, core.snap.middle(screens[to]), NORMAL)
+        move_to(h, screens[to], FULL)
+    } else if zone == .Free { move_to(h, core.snap.carried(now, screens[from], screens[to]), NORMAL) } else { move_to(h, core.snap.area(zone, screens[to]), NORMAL) }
+}

@@ -110,17 +110,20 @@ LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 
 enum { BACK_TO_EXPLORER = 4 }; // what the bar ends with, see core.guard
 
-// A hidden top-level window for what Windows tells every program.
 // The settings window sends it to the bars.
 UINT settings_message(void) {
     static UINT m;
     return m ? m : (m = RegisterWindowMessageW(L"HallSettingsChanged"));
 }
 
+// A hidden top-level window for what Windows tells every program.
+HWND listener;
+
 static LRESULT CALLBACK listener_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_DISPLAYCHANGE || m == WM_DPICHANGED || (m == WM_SETTINGCHANGE && wp != SPI_SETWORKAREA)) screen_dirty = true;
     else if (m == taskbar_created && m) screen_dirty = windows_dirty = true;
     else if (m == settings_message()) emit(EV_CONFIG, -1, 0, 0, 0);
+    else if (m == WM_HOTKEY) emit(EV_HOTKEY, -1, (int)wp - 1, 0, 0);
     else if (session_message(m)) emit(EV_QUIT, -1, 0, 0, BACK_TO_EXPLORER);
     else if (m == WM_ENDSESSION && wp && live) restore_taskbar(old_state);
     else if (windows_message(m, wp, lp)) return 0;
@@ -207,9 +210,9 @@ static bool covers(HWND h, Bar *b) {
     wchar_t class[40] = L"";
     if (!h || !IsWindowVisible(h) || IsIconic(h) || surface_of(h) >= 0 || !GetWindowRect(h, &r)) return false;
     GetClassNameW(h, class, 40);
-    // Start, search and task view may span the monitor as well; they are not full-screen programs.
-    const wchar_t *shell[] = { L"Progman", L"WorkerW", L"Shell_TrayWnd", L"Windows.UI.Core.CoreWindow", L"XamlExplorerHostIslandWindow" };
-    for (int i = 0; i < 5; i++) if (!wcscmp(class, shell[i])) return false;
+    // The desktop, Start, search and task view may span the monitor as well; they are not full-screen programs.
+    const wchar_t *shell[] = { L"Progman", L"WorkerW", L"HallDesktop", L"Shell_TrayWnd", L"Windows.UI.Core.CoreWindow", L"XamlExplorerHostIslandWindow" };
+    for (int i = 0; i < 6; i++) if (!wcscmp(class, shell[i])) return false;
     int cloaked = 0;
     DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
     return !cloaked && !(GetWindowLongW(h, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE))
@@ -256,7 +259,7 @@ void wb_start(bool for_real, int32_t state) {
     int round = DWMWCP_ROUND;
     DwmSetWindowAttribute(surfaces[PANEL].hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round, sizeof round);
     taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
-    windows_start(popup(L"HallListener"));
+    windows_start(listener = popup(L"HallListener"));
     if (live) { hide_explorer_taskbar(); tray_start(); start_entries(); }
 }
 
