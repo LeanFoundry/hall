@@ -1,10 +1,10 @@
 # WinBlood
 
-A slim taskbar for Windows 11, with its own search window, file manager, Task Manager, disk map and photo viewer. One program of about 0.9 MB, written in [Blood](https://github.com/anomalyco/blood) with a thin C layer for the Windows calls.
+Light everyday tools for Windows 11: taskbar, search, file manager, Task Manager, disk map and photo viewer. All in one program of about 0.9 MB, written in [Blood](https://github.com/anomalyco/blood) with a thin C layer for the Windows calls.
 
-Pictures, and measurements beside WinRust: [leanfoundry.github.io/winblood](https://leanfoundry.github.io/winblood/)
+Pictures, and an honest comparison with Windows and WinRust: [leanfoundry.github.io/winblood](https://leanfoundry.github.io/winblood/)
 
-**Inspired by [WinRust](https://github.com/HuhDept/WinRust)**, which does far more. WinBlood is an independent project, written anew; see [NOTICE](NOTICE).
+**Inspired by [WinRust](https://github.com/HuhDept/WinRust)**, which is prettier and does far more. WinBlood is an independent project, written anew; see [NOTICE](NOTICE).
 
 | Files | Settings |
 | --- | --- |
