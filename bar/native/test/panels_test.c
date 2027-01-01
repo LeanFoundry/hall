@@ -88,14 +88,30 @@ int main(void) {
 
     // Windows' own senders have no entry in Start, only a picture they registered.
     uint32_t edge;
-    uint64_t none, settings, update, wireless;
+    uint64_t none, settings, update;
     look(L"Hall.Test.Nobody", &edge, &none);
     look(L"Windows.SystemToast.LowDisk", &edge, &settings);
     check(settings != none && !(edge >> 24), "the picture a sender registered");
     look(L"Windows.SystemToast.WindowsUpdate.MoNotification", &edge, &update);
     check(update != none && update != settings && edge == 0xFF0067C0, "a white picture is on a plate");
-    look(L"Windows.SystemToast.WiFiNetworkManager", &edge, &wireless);
-    check(wireless != none && wireless != update, "a picture inside Windows' resources");
+    // Which of these there are depends on the Windows: a server has no Wi-Fi.
+    int inside = 0, shown = 0;
+    HKEY senders;
+    wchar_t id[256];
+    if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Classes\\AppUserModelId", 0, KEY_READ, &senders)) {
+        for (DWORD i = 0, n = 256; !RegEnumKeyExW(senders, i, id, &n, nullptr, nullptr, nullptr, nullptr); i++, n = 256) {
+            wchar_t file[600] = L"";
+            DWORD bytes = sizeof file;
+            uint64_t picture;
+            if (RegGetValueW(senders, id, L"IconUri", RRF_RT_REG_SZ, nullptr, file, &bytes) || wcsncmp(file, L"ms-resource:", 12)) continue;
+            look(id, &edge, &picture);
+            inside++;
+            shown += picture != none;
+        }
+        RegCloseKey(senders);
+    }
+    printf("%d of %d pictures inside Windows' resources\n", shown, inside);
+    check(!inside || shown, "a picture inside Windows' resources");
 
     wchar_t named[200];
     name_of(L"Windows.SystemToast.LowDisk", named, 200);
