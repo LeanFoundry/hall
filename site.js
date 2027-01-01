@@ -11,9 +11,12 @@ onkeydown = e => { if (e.key === 'Escape' && !wide.matches && root.classList.con
 const won = document.getElementById('won'), what = document.getElementById('wonwhat'), demo = document.querySelector('.try .wb');
 for (const r of document.querySelectorAll('.pick input')) r.onchange = () => {
   const n = 48 - r.value;
-  demo.style.setProperty('--h', r.value + 'px');
-  won.textContent = n ? Math.abs(n) + ' pixels' : 'As much';
-  what.textContent = n > 0 ? 'more for your windows' : n < 0 ? 'less for your windows' : 'as with the Windows taskbar';
+  demo.parentElement.style.setProperty('--h', `calc(${r.value}*var(--u))`);
+  demo.parentElement.style.setProperty('--gain', Math.max(n, 0));
+  document.getElementById('gaintext').hidden = n <= 0;
+  won.textContent = n > 0 ? 'More room for your apps' : n < 0 ? 'Less room for your apps' : 'The same room for your apps';
+  what.textContent = n > 0 ? 'while the taskbar is always visible' : n < 0 ? 'than with the Windows taskbar' : 'as with the Windows taskbar';
+  document.getElementById('gained').textContent = n;
 };
 
 // Sums: numbers, + - * / and brackets
