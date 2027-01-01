@@ -1,0 +1,221 @@
+/// The file manager's rules: where a tab has been, where each part of its window lies, and its settings file.
+/// A place is a path, or the name Windows gives to a folder without one, such as `::{...}` for This PC.
+namespace core.files
+
+@derive(Copy, Eq)
+pub enum Going { New, Back, Ahead }
+
+pub struct Tab { pub id: i32, pub at: str, pub name: str, pub back: Vec<str>, pub ahead: Vec<str>, pub going: Going }
+
+pub fn tab(id: i32) -> Tab { Tab { id, at: "", name: "", back: [], ahead: [], going: .New } }
+
+/// A folder has opened. Only now does the history change: a folder that fails to open leaves no trace.
+pub fn arrived(mut t: Tab, place: str, name: str) {
+    let was = t.at.clone()
+    if was.len() > 0 && was != place {
+        match t.going {
+            .New => {
+                t.back.push(was)
+                t.ahead = []
+            }
+            .Back => {
+                t.back.pop() catch { _ => "" }
+                t.ahead.push(was)
+            }
+            .Ahead => {
+                t.ahead.pop() catch { _ => "" }
+                t.back.push(was)
+            }
+        }
+    }
+    t.going = .New
+    t.at = place.clone()
+    t.name = name.clone()
+}
+
+/// Where Back or Ahead leads.
+pub fn target(t: Tab, going: Going) -> Option<str> {
+    match going {
+        .New => .None
+        .Back => if t.back.len() == 0 { .None } else { .Some(t.back[t.back.len() - 1].clone()) }
+        .Ahead => if t.ahead.len() == 0 { .None } else { .Some(t.ahead[t.ahead.len() - 1].clone()) }
+    }
+}
+
+/// The tab that shows after closing tab `closed` of `count`, counted without it.
+pub fn after_close(current: u64, closed: u64, count: u64) -> u64 {
+    if closed < current { return current - 1 }
+    if current == closed && current + 1 == count && current > 0 { return current - 1 }
+    current
+}
+
+/// The first part of the address that still fits. The last one always shows.
+pub fn first_crumb(widths: [i64], room: i64) -> u64 {
+    let used: i64 = 0
+    let first = widths.len()
+    while first > 0 {
+        used += widths[first - 1]
+        if used > room && first < widths.len() { return first }
+        first -= 1
+    }
+    0
+}
+
+// ---------------------------------------------------------------- the window
+
+fn px(v: i64, scale: i64) -> i64 { core.metrics.px(v, scale) }
+
+@derive(Copy, Eq)
+pub enum Part {
+    Tab(u64), CloseTab(u64), NewTab, Minimize, Maximize, Close
+    Back, Ahead, Up, Refresh, Crumb(u64), Address, NewFolder, View, Filter
+    Place(u64), Pane, List, Status
+}
+
+@derive(Copy)
+pub struct Box { pub part: Part, pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+pub const TABS: i64 = 30
+pub const TOOLS: i64 = 32
+pub const PANE: i64 = 184
+pub const ROW: i64 = 24
+pub const STATUS: i64 = 22
+pub const FILTER: i64 = 180
+pub const CAPTION: i64 = 42
+
+/// `gaps`: rows of the left pane that start a new group. `scroll`: rows of it above the window.
+pub struct Content { pub tabs: u64, pub crumbs: Vec<i64>, pub places: u64, pub gaps: Vec<u64>, pub scroll: i64 }
+
+/// Every part of a window of this size in pixels. Small parts come before the ones they lie on.
+pub fn layout(width: i64, height: i64, scale: i64, c: Content) -> Vec<Box> {
+    let out: Vec<Box> = []
+    let head = px(TABS, scale)
+    let tools = px(TOOLS, scale)
+    let side = px(CAPTION, scale)
+    let button = px(30, scale)
+    for i in 0..3 {
+        let part: Part = if i == 0 { .Minimize } else if i == 1 { .Maximize } else { .Close }
+        out.push(Box { part, x: width - side * (3 - i.to_i64()), y: 0, width: side, height: head })
+    }
+    // Room stays free beside the tabs to move the window by.
+    let room = width - side * 3 - button - px(48, scale)
+    let most = px(190, scale)
+    let share = if c.tabs == 0 { most } else { room / c.tabs.to_i64() }
+    let tab = if share > most { most } else { share }
+    for i in 0..c.tabs {
+        let x = tab * i.to_i64()
+        if tab >= px(64, scale) { out.push(Box { part: .CloseTab(i), x: x + tab - px(26, scale), y: 0, width: px(26, scale), height: head }) }
+        out.push(Box { part: .Tab(i), x, y: 0, width: tab, height: head })
+    }
+    out.push(Box { part: .NewTab, x: tab * c.tabs.to_i64(), y: 0, width: button, height: head })
+
+    let left: Vec<Part> = [.Back, .Ahead, .Up, .Refresh]
+    for i in 0..left.len() { out.push(Box { part: left[i], x: button * i.to_i64(), y: head, width: button, height: tools }) }
+    let filter = if width < px(700, scale) { px(110, scale) } else { px(FILTER, scale) }
+    out.push(Box { part: .Filter, x: width - filter, y: head, width: filter, height: tools })
+    out.push(Box { part: .View, x: width - filter - button, y: head, width: button, height: tools })
+    out.push(Box { part: .NewFolder, x: width - filter - button * 2, y: head, width: button, height: tools })
+    let start = button * 4
+    let address = width - filter - button * 2 - start
+    // The end of the address stays free, to click for typing.
+    let first = first_crumb(c.crumbs, address - px(32, scale))
+    let x = start + px(4, scale)
+    for i in first..c.crumbs.len() {
+        let free = start + address - px(28, scale) - x
+        let w = if c.crumbs[i] > free { free } else { c.crumbs[i] }
+        out.push(Box { part: .Crumb(i), x, y: head, width: w, height: tools })
+        x += w
+    }
+    out.push(Box { part: .Address, x: start, y: head, width: address, height: tools })
+
+    let top = head + tools
+    let foot = px(STATUS, scale)
+    let body = height - top - foot
+    let pane: i64 = if width < px(600, scale) { 0 } else { px(PANE, scale) }
+    if pane > 0 {
+        let y = top + px(4, scale) - px(ROW, scale) * c.scroll
+        for i in 0..c.places {
+            if c.gaps.contains(i) { y += px(10, scale) }
+            if y >= top && y + px(ROW, scale) <= top + body { out.push(Box { part: .Place(i), x: 0, y, width: pane, height: px(ROW, scale) }) }
+            y += px(ROW, scale)
+        }
+        out.push(Box { part: .Pane, x: 0, y: top, width: pane, height: body })
+    }
+    out.push(Box { part: .List, x: pane, y: top, width: width - pane, height: body })
+    out.push(Box { part: .Status, x: 0, y: height - foot, width, height: foot })
+    out
+}
+
+pub fn hit(boxes: [Box], x: i64, y: i64) -> Option<Part> {
+    for b in boxes {
+        if x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height { return .Some(b.part) }
+    }
+    .None
+}
+
+pub fn find(boxes: [Box], part: Part) -> Option<Box> {
+    for b in boxes { if b.part == part { return .Some(b) } }
+    .None
+}
+
+// ---------------------------------------------------------------- texts
+
+/// As Windows counts: 1024 bytes are 1 KB. Three digits at most.
+pub fn size_text(bytes: i64) -> str {
+    if bytes < 1000 { return if bytes == 1 { "1 byte" } else { "${bytes} bytes" } }
+    let names: Vec<str> = ["KB", "MB", "GB", "TB", "PB", "EB"]
+    let unit: i64 = 1024
+    let i: u64 = 0
+    while i < 5 && bytes / unit >= 1000 {
+        unit *= 1024
+        i += 1
+    }
+    let whole = bytes / unit
+    // In floating point: the rest times 100 does not fit an integer for the largest units.
+    let part = ((bytes % unit).to_f64() * 100.0 / unit.to_f64()).to_i64()
+    let value = if whole >= 100 {
+        "${whole}"
+    } else if whole >= 10 {
+        "${whole}.${part / 10}"
+    } else {
+        "${whole}.${if part < 10 { "0" } else { "" }}${part}"
+    }
+    "${value} ${names[i]}"
+}
+
+pub fn status_text(items: i64, selected: i64, size: i64, all_sized: bool) -> str {
+    let out = if items == 1 { "1 item" } else { "${items} items" }
+    if selected > 0 { out.push("     ${selected} selected") }
+    if selected > 0 && all_sized { out.push("     ${size_text(size)}") }
+    out
+}
+
+// ---------------------------------------------------------------- settings: %APPDATA%\WinBlood\files.txt
+
+@derive(Copy, Eq)
+pub struct Place { pub x: i64, pub y: i64, pub width: i64, pub height: i64, pub full: bool }
+
+pub struct Settings { pub pins: Vec<str>, pub window: Option<Place> }
+
+/// Unknown lines are ignored.
+pub fn parse(text: str) -> Settings {
+    let s = Settings { pins: [], window: .None }
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.starts_with("pin=") && line.len() > 4 { s.pins.push(line[4..line.len()].clone()) }
+        if line.starts_with("window=") {
+            let n: Vec<i64> = []
+            let rest = line[7..line.len()].clone()
+            for p in rest.split(" ") { n.push(std.num.parse_i64(p) ?? 0) }
+            if n.len() == 5 && n[2] >= 300 && n[3] >= 200 { s.window = .Some(Place { x: n[0], y: n[1], width: n[2], height: n[3], full: n[4] != 0 }) }
+        }
+    }
+    s
+}
+
+pub fn show(s: Settings) -> str {
+    let out = ""
+    if s.window is .Some(w) { out.push("window=${w.x} ${w.y} ${w.width} ${w.height} ${if w.full { "1" } else { "0" }}\n") }
+    for p in s.pins { out.push("pin=${p}\n") }
+    out
+}

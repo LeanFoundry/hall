@@ -1,0 +1,112 @@
+namespace core.files
+
+fn been(places: [str]) -> Tab {
+    let t = tab(1)
+    for p in places { arrived(mut t, p, p) }
+    t
+}
+
+test "back and ahead walk through the history" {
+    let t = been(["A", "B", "C"])
+    assert target(t, .Back) == .Some("B")
+    t.going = .Back
+    arrived(mut t, "B", "B")
+    assert t.at == "B"
+    assert target(t, .Back) == .Some("A")
+    assert target(t, .Ahead) == .Some("C")
+    t.going = .Ahead
+    arrived(mut t, "C", "C")
+    assert target(t, .Ahead) == .None
+    assert target(t, .Back) == .Some("B")
+}
+
+test "a new folder drops what was ahead" {
+    let t = been(["A", "B"])
+    t.going = .Back
+    arrived(mut t, "A", "A")
+    arrived(mut t, "D", "D")
+    assert target(t, .Ahead) == .None
+    assert target(t, .Back) == .Some("A")
+}
+
+test "the same folder again adds nothing" {
+    let t = been(["A", "A"])
+    assert target(t, .Back) == .None
+}
+
+test "closing a tab keeps the one in view" {
+    assert after_close(2, 0, 3) == 1
+    assert after_close(0, 2, 3) == 0
+    assert after_close(1, 1, 3) == 1
+    assert after_close(2, 2, 3) == 1
+    assert after_close(0, 0, 1) == 0
+}
+
+test "a long address loses its first parts" {
+    assert first_crumb([50, 50, 50], 200) == 0
+    assert first_crumb([50, 50, 50], 110) == 1
+    assert first_crumb([50, 50, 500], 100) == 2
+}
+
+fn content(tabs: u64) -> Content { Content { tabs, crumbs: [60, 30, 80], places: 12, gaps: [9], scroll: 0 } }
+
+test "parts cover the window and do not leave it" {
+    let scales: Vec<i64> = [100, 125, 150, 200]
+    let widths: Vec<i64> = [480, 900, 1600, 3440]
+    for scale in scales {
+        for w in widths {
+            let width = w * scale / 100
+            let height = 600 * scale / 100
+            for tabs in 1..30 {
+                let boxes = layout(width, height, scale, content(tabs))
+                for b in boxes {
+                    assert b.x >= 0 && b.y >= 0
+                    assert b.width >= 0 && b.height >= 0
+                    assert b.x + b.width <= width
+                    assert b.y + b.height <= height
+                }
+                let plus = find(boxes, .NewTab) ?? boxes[2]
+                let small = find(boxes, .Minimize) ?? boxes[2]
+                assert small.x - plus.x - plus.width >= 40 * scale / 100
+            }
+        }
+    }
+}
+
+test "a click finds the part on top" {
+    let boxes = layout(1000, 600, 100, content(2))
+    assert hit(boxes, 5, 5) == .Some(.Tab(0))
+    assert hit(boxes, 180, 5) == .Some(.CloseTab(0))
+    assert hit(boxes, 999, 0) == .Some(.Close)
+    assert hit(boxes, 130, 40) == .Some(.Crumb(0))
+    assert hit(boxes, 500, 40) == .Some(.Address)
+    assert hit(boxes, 20, 70) == .Some(.Place(0))
+    assert hit(boxes, 600, 300) == .Some(.List)
+    assert hit(boxes, 500, 599) == .Some(.Status)
+    assert hit(boxes, 600, 10) == .None
+}
+
+test "sizes as Windows shows them" {
+    assert size_text(1) == "1 byte"
+    assert size_text(999) == "999 bytes"
+    assert size_text(1000) == "0.97 KB"
+    assert size_text(1024) == "1.00 KB"
+    assert size_text(1536) == "1.50 KB"
+    assert size_text(15728640) == "15.0 MB"
+    assert size_text(262144000) == "250 MB"
+}
+
+test "the status line" {
+    assert status_text(1, 0, 0, true) == "1 item"
+    assert status_text(12, 3, 2048, true) == "12 items     3 selected     2.00 KB"
+    assert status_text(12, 1, 0, false) == "12 items     1 selected"
+}
+
+test "settings read back as written" {
+    let s = Settings { pins: ["C:\\a b", "::{X}"], window: .Some(Place { x: -5, y: 2, width: 900, height: 600, full: true }) }
+    let back = parse(show(s))
+    assert back.pins.len() == 2
+    assert back.pins[0] == "C:\\a b"
+    assert back.window == s.window
+    assert parse("window=1 2 3\nx").window == .None
+}
