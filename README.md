@@ -9,6 +9,7 @@ A slim Windows 11 taskbar, search window and file manager written in [Blood](htt
 | `winblood --search show` | Opens the search window. The bar starts it in the background. |
 | `winblood --files [FOLDER]` | Opens the file manager. |
 | `winblood --tasks` | Opens the Task Manager, which is in the Start menu and the bar's menu too. |
+| `winblood --disk [X:]` | Shows what takes the room on a drive. In the Start menu and the bar's menu too. |
 | `winblood --quit` | Closes the bar and the search window. |
 
 Right-click an empty part of the bar for its height (24 to 56 px), the tray icons to keep on it, starting at sign-in, and Quit. Settings are in `%APPDATA%\WinBlood\bar.txt`.
@@ -62,3 +63,16 @@ build/setup_test.exe          # the folder switch, on registry keys of its own
 ```
 
 `core/` decides sizes, layout, grouping and settings. `bar/*.blood` is the event loop and drawing. `bar/native/` talks to Windows.
+
+## Disk usage
+
+A map of one folder at a time: the larger a tile, the more room it takes. It reads a drive in seconds without administrator rights, counts what the files take on the disk, and counts a file with several names (hard links) once. Folders that are closed to you are counted below the map, with a button that reads them as administrator. `%APPDATA%\WinBlood\disk.txt` keeps the window's place.
+
+| Key | What it does |
+| --- | --- |
+| Click | Opens a folder, shows a file in its folder |
+| Middle click | Shows a file or folder in the folder it is in |
+| Right click, Backspace | Goes back up |
+| Tab, Shift+Tab | Next drive, drive before |
+| F5 | Reads the drive again |
+| Esc | Closes the window |

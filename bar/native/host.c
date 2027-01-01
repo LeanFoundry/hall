@@ -232,7 +232,7 @@ void wb_start(bool for_real, int32_t state) {
     DwmSetWindowAttribute(surfaces[PANEL].hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round, sizeof round);
     taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     windows_start(popup(L"WinBloodListener"));
-    if (live) { hide_explorer_taskbar(); tray_start(); tasks_entry(); }
+    if (live) { hide_explorer_taskbar(); tray_start(); start_entries(); }
 }
 
 void wb_stop(void) {

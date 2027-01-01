@@ -52,8 +52,11 @@ static void shortcut(const wchar_t *name, const wchar_t *arguments, const wchar_
     IShellLinkW_Release(link);
 }
 
-// The Start menu entry of Task Manager, which also gives its button on the bar a name and an icon.
-void tasks_entry(void) { shortcut(L"WinBlood Task Manager", L"--tasks", L"WinBlood.Tasks", L"%SystemRoot%\\System32\\taskmgr.exe", 0, true); }
+// The Start menu entries of Task Manager and Disk usage, which also give their buttons on the bar a name and an icon.
+void start_entries(void) {
+    shortcut(L"WinBlood Task Manager", L"--tasks", L"WinBlood.Tasks", L"%SystemRoot%\\System32\\taskmgr.exe", 0, true);
+    shortcut(L"WinBlood Disk Usage", L"--disk", L"WinBlood.Disk", L"%SystemRoot%\\System32\\imageres.dll", -36, true);
+}
 
 // 1 opens folders with WinBlood, 0 gives them back to Explorer, -1 only asks. True: WinBlood opens them.
 bool wb_folders(int32_t want) {

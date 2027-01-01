@@ -1,0 +1,294 @@
+/// winblood --disk [X:]: what takes the room on a drive, one folder at a time. native/disk.c reads the drive.
+namespace bar
+
+@repr(C) @derive(Copy)
+pub struct DiskInfo { pub entries: i64, pub skipped: i64, pub total: i64, pub free: i64 }
+
+@repr(C) @derive(Copy)
+pub struct DiskItem { pub size: i64, pub id: u32, pub folder: i32 }
+
+/// A folder that was opened, and the first entry its map shows.
+@derive(Copy)
+struct Step { folder: u32, first: u64 }
+
+struct Disk {
+    drives: Vec<u8>, drive: u8, reading: bool, info: DiskInfo
+    steps: Vec<Step>, kids: Vec<DiskItem>, sizes: Vec<i64>, names: Vec<str>, page: core.disk.Page, tiles: Vec<core.disk.Tile>
+    path: str, size: i64
+    width: i64, height: i64, scale: i64, theme: Theme, boxes: Vec<core.disk.Box>
+    hover: Option<core.disk.Part>, press: Option<core.disk.Part>, tile: Option<u64>, held: Option<u64>
+}
+
+fn disk_path() -> str needs { std.sys.Env } { "${folder()}\\disk.txt" }
+
+fn disk(wanted: str, again: bool) needs { Host, std.sys.Env, std.sys.Fs } {
+    let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+    if core.files.parse(std.sys.Fs.read_text(disk_path()) catch { _ => "" }).window is .Some(w) {
+        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+    }
+    if !Host.disk_start(at, again) { return }
+    let letters: [u8; 26] = [0; 26]
+    let n = Host.disk_drives(mut letters)
+    let s = Disk {
+        drives: [], drive: 0x43, reading: false, info: DiskInfo { entries: 0, skipped: 0, total: 0, free: 0 }
+        steps: [], kids: [], sizes: [], names: [], page: core.disk.Page { first: 0, count: 0, more: 0, rest: 0 }, tiles: []
+        path: "", size: 0
+        width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }, boxes: []
+        hover: .None, press: .None, tile: .None, held: .None
+    }
+    for i in 0..n { s.drives.push(letters[i]) }
+    let first = std.bytes.of_str(wanted.upper())
+    if first.len() > 0 { if s.drives.contains(first[0]) { s.drive = first[0] } }
+    read_drive(mut s, s.drive)
+    let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+    while s.width == 0 && Host.next(mut ev, 1000) { on_disk(mut s, ev) }
+    Host.disk_open(at.scale == 1)
+    loop {
+        if !Host.next(mut ev, if s.reading { 200 } else { 5000 }) {
+            if s.reading { draw_disk(mut s) }
+            continue
+        }
+        if ev.kind == EV_QUIT { break }
+        on_disk(mut s, ev)
+    }
+    Host.frame_place(mut at)
+    let place = core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 }
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(disk_path(), core.files.show(core.files.Settings { pins: [], window: .Some(place) })) catch { _ => {} }
+}
+
+// ---------------------------------------------------------------- data
+
+fn drive_name(letter: u8) -> str { "${std.text.from_utf8_lossy([letter])}:" }
+
+fn disk_text(id: u32, whole: bool) -> str needs { Host } {
+    let buf: [u8; 4096] = [0; 4096]
+    let n = Host.disk_text(id, whole, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+fn read_drive(mut s: Disk, letter: u8) needs { Host } {
+    s.drive = letter
+    s.reading = true
+    s.steps = []
+    s.kids = []
+    s.tiles = []
+    s.tile = .None
+    s.held = .None
+    s.path = ""
+    Host.disk_scan(letter.to_i32())
+    place_disk(mut s)
+}
+
+/// Shows the last of `steps`.
+fn show_step(mut s: Disk) needs { Host } {
+    let now = s.steps[s.steps.len() - 1]
+    // At the top the button of the drive says it.
+    s.path = if now.folder == 0 { "" } else { disk_text(now.folder, true) }
+    s.size = Host.disk_size(now.folder)
+    s.kids = []
+    s.sizes = []
+    for i in 0..Host.disk_kids(now.folder) {
+        let k = DiskItem { size: 0, id: 0, folder: 0 }
+        Host.disk_kid(i, mut k)
+        s.kids.push(k)
+        s.sizes.push(k.size)
+    }
+    s.page = core.disk.page(s.sizes, now.first)
+    s.names = []
+    for i in s.page.first..s.page.first + s.page.count { s.names.push(disk_text(s.kids[i].id, false)) }
+    s.tile = .None
+    s.held = .None
+    place_disk(mut s)
+}
+
+fn go_up(mut s: Disk) needs { Host } {
+    if s.steps.len() < 2 { return }
+    let _ = s.steps.pop() catch { _ => Step { folder: 0, first: 0 } }
+    show_step(mut s)
+}
+
+/// A folder opens, a file is shown in its folder, and the tile for the rest opens the next entries.
+fn open_tile(mut s: Disk, t: u64) needs { Host } {
+    if s.tiles[t].index is .Some(i) {
+        if s.kids[i].folder == 0 {
+            show_tile(s, t)
+            return
+        }
+        s.steps.push(Step { folder: s.kids[i].id, first: 0 })
+    } else {
+        s.steps.push(Step { folder: s.steps[s.steps.len() - 1].folder, first: s.page.first + s.page.count })
+    }
+    show_step(mut s)
+}
+
+fn show_tile(s: Disk, t: u64) needs { Host } {
+    if s.tiles[t].index is .Some(i) { Host.open(std.bytes.of_str(disk_text(s.kids[i].id, true)), 2) }
+}
+
+// ---------------------------------------------------------------- events
+
+fn on_disk(mut s: Disk, ev: Event) needs { Host } {
+    let x = ev.x.to_i64()
+    let y = ev.y.to_i64()
+    if ev.kind == EV_READY {
+        Host.disk_info(mut s.info)
+        s.reading = false
+        s.steps = [Step { folder: 0, first: 0 }]
+        show_step(mut s)
+    } else if ev.kind == EV_SIZE {
+        s.width = x
+        s.height = y
+        s.scale = ev.data
+        Host.theme(true, mut s.theme)
+        place_disk(mut s)
+    } else if ev.kind == EV_KEY {
+        if ev.x == 0x08 { go_up(mut s) }
+        if ev.x == 0x74 { read_drive(mut s, s.drive) }
+        if ev.x == 0x1B { Host.frame_do(2) }
+        if ev.x == 0x09 && s.drives.len() > 0 {
+            let here: u64 = 0
+            for i in 0..s.drives.len() { if s.drives[i] == s.drive { here = i } }
+            let step = if ev.data & HELD_SHIFT != 0 { s.drives.len() - 1 } else { 1 }
+            read_drive(mut s, s.drives[(here + step) % s.drives.len()])
+        }
+    } else if ev.kind == EV_MOVE || ev.kind == EV_LEAVE {
+        let part: Option<core.disk.Part> = if ev.kind == EV_MOVE { core.disk.hit(s.boxes, x, y) } else { .None }
+        let tile: Option<u64> = if ev.kind == EV_MOVE { core.disk.tile_at(s.tiles, x, y) } else { .None }
+        if part == s.hover && tile == s.tile { return }
+        s.hover = part
+        s.tile = tile
+        draw_disk(mut s)
+    } else if ev.kind == EV_DOWN {
+        s.press = core.disk.hit(s.boxes, x, y)
+        s.held = core.disk.tile_at(s.tiles, x, y)
+    } else if ev.kind == EV_UP {
+        let part = s.press
+        let tile = s.held
+        s.press = .None
+        s.held = .None
+        if core.disk.hit(s.boxes, x, y) != part || core.disk.tile_at(s.tiles, x, y) != tile { return }
+        if tile is .Some(t) { open_tile(mut s, t) } else if part is .Some(p) { on_disk_part(mut s, p) }
+    } else if ev.kind == EV_MIDDLE {
+        if core.disk.tile_at(s.tiles, x, y) is .Some(t) { show_tile(s, t) }
+    } else if ev.kind == EV_RIGHT {
+        go_up(mut s)
+    }
+}
+
+fn on_disk_part(mut s: Disk, part: core.disk.Part) needs { Host } {
+    match part {
+        .Minimize => Host.frame_do(0)
+        .Maximize => Host.frame_do(1)
+        .Close => Host.frame_do(2)
+        .Up => go_up(mut s)
+        .Again => read_drive(mut s, s.drive)
+        .Drive(i) => read_drive(mut s, s.drives[i])
+        .Admin => { let _ = Host.disk_admin(s.drive.to_i32()) }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn dd(s: Disk, v: i64) -> i64 { core.metrics.px(v, s.scale) }
+
+fn place_disk(mut s: Disk) needs { Host } {
+    if s.width == 0 { return }
+    let closed = !s.reading && s.info.skipped > 0 && !Host.disk_admin(0)
+    s.boxes = core.disk.layout(s.width, s.height, s.scale, s.drives.len(), closed)
+    if core.disk.find(s.boxes, .Minimize) is .Some(small) {
+        if core.disk.find(s.boxes, .Maximize) is .Some(big) { Host.frame_caption(0, small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32()) }
+    }
+    if !s.reading { if core.disk.find(s.boxes, .Map) is .Some(b) { s.tiles = core.disk.tiles(s.sizes, s.page, b.x, b.y, b.width, b.height) } }
+    Host.frame_title(std.bytes.of_str("Disk usage ${drive_name(s.drive)}"), s.theme.light != 0)
+    draw_disk(mut s)
+}
+
+fn draw_disk(mut s: Disk) needs { Host } {
+    if s.width == 0 { return }
+    let c = colors(s.theme)
+    let font = dd(s, 12)
+    Host.panel_size(s.width.to_i32(), s.height.to_i32())
+    fill(PANEL, 0, 0, s.width, s.height, 0, c.back)
+    label(PANEL, dd(s, 14), 0, dd(s, 160), dd(s, core.disk.TOP), font, 0, c.text, "Disk usage")
+    for b in s.boxes {
+        let hot = s.hover == .Some(b.part)
+        match b.part {
+            .Minimize => disk_button(s, c, b, hot, true, 0xE921)
+            .Maximize => disk_button(s, c, b, hot, true, if Host.frame_full() { 0xE923 } else { 0xE922 })
+            .Close => {
+                if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, 0xFFC42B1C) }
+                symbol(PANEL, b.x, b.y, b.width, b.height, dd(s, 10), if hot { 0xFFFFFFFF } else { c.text }, 0xE8BB)
+            }
+            .Up => disk_button(s, c, b, hot, s.steps.len() > 1, 0xE74A)
+            .Again => disk_button(s, c, b, hot, true, 0xE72C)
+            .Drive(i) => {
+                let here = s.drives[i] == s.drive
+                if here || hot { fill(PANEL, b.x + dd(s, 2), b.y + dd(s, 4), b.width - dd(s, 4), b.height - dd(s, 8), dd(s, 4), if here { c.active } else { c.hover }) }
+                if here { fill(PANEL, b.x + dd(s, 12), b.y + b.height - dd(s, 7), b.width - dd(s, 24), dd(s, 2), dd(s, 1), c.accent) }
+                label(PANEL, b.x, b.y, b.width, b.height, font, 1, c.text, drive_name(s.drives[i]))
+            }
+            .Path => {
+                let size = if s.reading { "" } else { core.files.size_text(s.size) }
+                let wide = Host.measure(font.to_i32(), 0, std.bytes.of_str(size)).to_i64() + dd(s, 4)
+                label(PANEL, b.x + dd(s, 10), b.y, b.width - wide - dd(s, 24), b.height, font, 0, c.text, s.path)
+                label(PANEL, b.x + b.width - wide, b.y, wide, b.height, font, 2, c.text, size)
+            }
+            .Map => draw_map(s, c, b)
+            .Status => label(PANEL, b.x + dd(s, 14), b.y, b.width - dd(s, 14), b.height, dd(s, 11), 0, if s.tile is .Some(_) { c.text } else { c.dim }, disk_status(s))
+            .Admin => {
+                fill(PANEL, b.x, b.y + dd(s, 3), b.width, b.height - dd(s, 6), dd(s, 4), if hot { c.active } else { c.hover })
+                symbol(PANEL, b.x + dd(s, 6), b.y, dd(s, 20), b.height, dd(s, 11), c.text, 0xEA18)
+                label(PANEL, b.x + dd(s, 30), b.y, b.width - dd(s, 36), b.height, dd(s, 11), 0, c.text, "Read ${s.info.skipped} closed folder${if s.info.skipped == 1 { "" } else { "s" }}")
+            }
+        }
+    }
+    Host.present(PANEL)
+}
+
+fn disk_button(s: Disk, c: Colors, b: core.disk.Box, hot: bool, on: bool, code: i64) needs { Host } {
+    if hot && on { fill(PANEL, b.x, b.y, b.width, b.height, 0, c.active) }
+    symbol(PANEL, b.x, b.y, b.width, b.height, dd(s, if b.part == .Up || b.part == .Again { 12 } else { 10 }), if on { c.text } else { c.dim }, code)
+}
+
+fn draw_map(s: Disk, c: Colors, b: core.disk.Box) needs { Host } {
+    if s.reading || s.size == 0 {
+        let text = "Nothing here takes any room"
+        if s.reading {
+            let now = DiskInfo { entries: 0, skipped: 0, total: 0, free: 0 }
+            Host.disk_info(mut now)
+            text = "Reading ${drive_name(s.drive)}   ${core.tasks.thousands(now.entries)} files and folders"
+        }
+        label(PANEL, b.x, b.y, b.width, b.height, dd(s, 14), 1, c.dim, text)
+        return
+    }
+    let gap = dd(s, 1)
+    for k in 0..s.tiles.len() {
+        let t = s.tiles[k]
+        if t.width <= gap || t.height <= gap { continue }
+        let name = "${core.tasks.thousands(s.page.more.to_i64())} more"
+        let color: u32 = 0xFF566379
+        if t.index is .Some(i) {
+            name = s.names[i - s.page.first].clone()
+            color = core.disk.color(name, s.kids[i].folder != 0)
+        }
+        fill(PANEL, t.x, t.y, t.width - gap, t.height - gap, 0, color)
+        if s.tile == .Some(k) { fill(PANEL, t.x, t.y, t.width - gap, t.height - gap, 0, 0x38FFFFFF) }
+        if t.width < dd(s, 70) || t.height < dd(s, 34) { continue }
+        let ink: u32 = if core.disk.bright(color) { 0xFF101010 } else { 0xFFFFFFFF }
+        label(PANEL, t.x + dd(s, 6), t.y + dd(s, 3), t.width - dd(s, 12), dd(s, 17), dd(s, 12), 0, ink, name)
+        label(PANEL, t.x + dd(s, 6), t.y + dd(s, 18), t.width - dd(s, 12), dd(s, 14), dd(s, 11), 0, ink, core.files.size_text(t.size))
+    }
+}
+
+fn disk_status(s: Disk) -> str needs { Host } {
+    if s.reading { return "" }
+    if s.tile is .Some(t) {
+        let size = core.files.size_text(s.tiles[t].size)
+        if s.tiles[t].index is .Some(i) { return "${size}   ${disk_text(s.kids[i].id, true)}" }
+        return "${size}   ${core.tasks.thousands(s.page.more.to_i64())} smaller entries"
+    }
+    let i = s.info
+    "${core.files.size_text(i.total - i.free)} of ${core.files.size_text(i.total)} used     ${core.files.size_text(i.free)} free     ${core.files.size_text(Host.disk_size(0))} found in ${core.tasks.thousands(i.entries)} files and folders"
+}

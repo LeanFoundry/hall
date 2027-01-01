@@ -6,6 +6,7 @@
 /// winblood --search the search window, started by the bar; with "show" it opens at once
 /// winblood --files [folder]  the file manager
 /// winblood --tasks Task Manager
+/// winblood --disk [X:]  what takes the room on a drive
 /// winblood --quit   closes the running bar
 namespace bar
 
@@ -26,6 +27,8 @@ pub fn main() -> u8 {
             files(if args.len() > 1 { args[1].clone() } else { "" })
         } else if mode == "--tasks" {
             tasks(args.len() > 1 && args[1] == "again")
+        } else if mode == "--disk" {
+            disk(if args.len() > 1 { args[1].clone() } else { "" }, args.len() > 2 && args[2] == "again")
         } else if mode == "--quit" {
             if !Host.close_running() { Host.say(std.bytes.of_str("WinBlood is not running.")) }
         } else {
@@ -371,7 +374,7 @@ fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs 
     if programs.len() == 0 { items.push("\n\t~${if s.live { "No icons yet" } else { "Not in the preview" }}") }
     for i in 0..programs.len() { items.push("\n\t${if i < on_bar { "*" } else { "" }}${programs[i]}") }
     let after: i64 = 8 + (if programs.len() == 0 { 1 } else { programs.len().to_i64() })
-    items.push("\n-\nSearch  (Alt+Space)\nTask Manager")
+    items.push("\n-\nSearch  (Alt+Space)\nTask Manager\nDisk usage")
     let starts = s.live && Host.autostart(-1)
     let folders = s.live && Host.folders(-1)
     if s.live {
@@ -396,11 +399,13 @@ fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs 
         Host.search(true)
     } else if pick == after + 2 {
         Host.launch(std.bytes.of_str("WinBlood.Tasks"), [])
-    } else if s.live && pick == after + 3 {
-        let _ = Host.autostart(if starts { 0 } else { 1 })
+    } else if pick == after + 3 {
+        Host.launch(std.bytes.of_str("WinBlood.Disk"), [])
     } else if s.live && pick == after + 4 {
+        let _ = Host.autostart(if starts { 0 } else { 1 })
+    } else if s.live && pick == after + 5 {
         let _ = Host.folders(if folders { 0 } else { 1 })
-    } else if pick >= after + 4 {
+    } else if pick >= after + 5 {
         let _ = Host.close_running()
     }
 }

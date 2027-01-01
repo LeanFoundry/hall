@@ -161,6 +161,17 @@ pub extern service Host {
     fn tasks_properties(path: [u8]) = "wb_tasks_properties"
     fn tasks_admin(go: bool) -> bool = "wb_tasks_admin"
 
+    fn disk_start(at: BarInfo, again: bool) -> bool = "wb_disk_start"
+    fn disk_open(full: bool) = "wb_disk_open"
+    fn disk_drives(mut out: [u8]) -> u64 = "wb_disk_drives"
+    fn disk_scan(letter: i32) = "wb_disk_scan"
+    fn disk_info(mut out: DiskInfo) = "wb_disk_info"
+    fn disk_size(id: u32) -> i64 = "wb_disk_size"
+    fn disk_kids(folder: u32) -> i32 = "wb_disk_kids"
+    fn disk_kid(i: i32, mut out: DiskItem) = "wb_disk_kid"
+    fn disk_text(id: u32, whole: bool, mut out: [u8]) -> u64 = "wb_disk_text"
+    fn disk_admin(letter: i32) -> bool = "wb_disk_admin"
+
     fn other_taskbar(mut out: [u8]) -> u64 = "wb_other_taskbar"
     fn taskbar_state() -> i32 = "wb_taskbar_state"
     fn run_bar(state: i32, mut seconds: i32) -> i64 = "wb_run_bar"

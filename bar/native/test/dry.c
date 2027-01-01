@@ -28,6 +28,7 @@ int32_t __wrap_wb_tasks_service_set(const uint8_t *name, size_t n, bool run) { f
 bool __wrap_wb_tasks_ask(const uint8_t *text, size_t n) { fprintf(stderr, "ask %.*s\n", (int)n, text); fflush(stderr); return getenv("DRY_YES"); }
 void __wrap_wb_tasks_run(void) { say("run", 0, 0); }
 void __wrap_wb_tasks_properties(const uint8_t *path, size_t n) { fprintf(stderr, "properties %.*s\n", (int)n, path); fflush(stderr); }
+bool __wrap_wb_disk_admin(int32_t letter) { if (letter) say("disk_admin", letter, 0); return false; }
 bool __wrap_wb_tasks_admin(bool go) { if (go) say("admin", 0, 0); return false; }
 HWND __wrap_explorer_taskbar(void) { return nullptr; }
 void __wrap_hide_explorer_taskbar(void) {}

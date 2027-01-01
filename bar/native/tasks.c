@@ -718,8 +718,8 @@ void wb_tasks_properties(const uint8_t *path, size_t len) {
     SHObjectProperties(window, SHOP_FILEPATH, t, nullptr);
 }
 
-// True when this program runs as administrator. With `go`, Windows asks the user for that; the new window replaces this one.
-bool wb_tasks_admin(bool go) {
+// True when this program runs as administrator. With `parameters`, Windows asks the user for that; the new window replaces this one.
+bool as_admin(const wchar_t *parameters) {
     HANDLE token;
     TOKEN_ELEVATION e = { 0 };
     DWORD size;
@@ -727,13 +727,15 @@ bool wb_tasks_admin(bool go) {
         GetTokenInformation(token, TokenElevation, &e, sizeof e, &size);
         CloseHandle(token);
     }
-    if (!go || e.TokenIsElevated) return e.TokenIsElevated;
+    if (!parameters || e.TokenIsElevated) return e.TokenIsElevated;
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    SHELLEXECUTEINFOW run = { .cbSize = sizeof run, .hwnd = window, .lpVerb = L"runas", .lpFile = self, .lpParameters = L"--tasks again", .nShow = SW_SHOWNORMAL };
+    SHELLEXECUTEINFOW run = { .cbSize = sizeof run, .hwnd = window, .lpVerb = L"runas", .lpFile = self, .lpParameters = parameters, .nShow = SW_SHOWNORMAL };
     if (ShellExecuteExW(&run)) PostMessageW(window, WM_CLOSE, 0, 0);
     return false;
 }
+
+bool wb_tasks_admin(bool go) { return as_admin(go ? L"--tasks again" : nullptr); }
 
 static bool before(MSG *m) {
     if (m->message != WM_KEYDOWN && m->message != WM_SYSKEYDOWN) return false;

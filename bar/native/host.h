@@ -74,8 +74,11 @@ void frame_open(bool full);
 void wb_frame_do(int32_t what);
 bool field_has_keys(void);
 
+// tasks.c
+bool as_admin(const wchar_t *parameters);
+
 // setup.c
-void tasks_entry(void);
+void start_entries(void);
 
 // shell.c
 HWND explorer_taskbar(void);
