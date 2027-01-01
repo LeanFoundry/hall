@@ -1,22 +1,20 @@
 # Hall
 
-Light everyday tools for Windows 11: taskbar, Start menu, search, file manager, Task Manager, disk map and photo viewer. All in one program of about 1 MB, written in [Blood](https://github.com/anomalyco/blood) with a thin C layer for the Windows calls.
+Light everyday tools for Windows 11: taskbar, Start menu, search, file manager, Task Manager, disk map, photo viewer and desktop. All in one program of 1.1 MB, written in [Blood](https://github.com/anomalyco/blood) with a thin C layer for the Windows calls.
 
 Pictures, and an honest comparison with Windows and WinRust: [leanfoundry.github.io/hall](https://leanfoundry.github.io/hall/)
 
 **Inspired by [WinRust](https://github.com/HuhDept/WinRust)**, which is prettier and does far more. Hall is an independent project, written anew; see [NOTICE](NOTICE).
 
-| Files | Settings |
-| --- | --- |
-| ![The file manager with the Windows folder open](docs/files.png) | ![The settings window with switches for tray icons and bar items](docs/settings.png) |
+| Start | Files | Settings |
+| --- | --- | --- |
+| ![The Start menu with pinned apps and every app by letter](docs/start.png) | ![The file manager with the Windows folder open](docs/files.png) | ![The settings window with switches for tray icons and bar items](docs/settings.png) |
 
 > **Early version.** Hall has run on one PC only, and Blood itself is a pre-alpha. Nobody has audited the code.
 
 ## Install
 
 You need Windows 11 on x86-64 with AVX2 (Intel Haswell, AMD Zen or newer).
-
-Hall was called WinBlood until v0.1.0, so the files of that release still have the old name: read `winblood` for `hall` below.
 
 1. Download `hall-vX.Y.Z-windows-x64.zip` and `SHA256SUMS` from the [latest release](https://github.com/LeanFoundry/hall/releases/latest). In PowerShell, compare `(Get-FileHash <file>).Hash` with the line in `SHA256SUMS`.
 2. Unpack it to a folder where it can stay, such as `%LOCALAPPDATA%\Programs\Hall`.
