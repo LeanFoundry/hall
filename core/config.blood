@@ -1,0 +1,39 @@
+/// `%APPDATA%\WinBlood\bar.txt`: one `name=value` per line. Unknown lines are ignored.
+namespace core.config
+
+pub struct Pin { pub key: str, pub exe: str, pub name: str }
+
+pub struct Config {
+    pub height: i64
+    pub pins: Vec<Pin>
+    /// Programs whose tray icon is always shown, by file name.
+    pub tray: Vec<str>
+}
+
+pub fn parse(text: str) -> Config {
+    let c = Config { height: core.metrics.DEFAULT_HEIGHT, pins: [], tray: [] }
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.starts_with("height=") {
+            let n = std.num.parse_i64(line[7..line.len()]) ?? core.metrics.DEFAULT_HEIGHT
+            c.height = core.metrics.clamp_height(n)
+        } else if line.starts_with("tray=") {
+            c.tray.push(line[5..line.len()].clone())
+        } else if line.starts_with("pin=") {
+            let parts: Vec<str> = []
+            let rest = line[4..line.len()].clone()
+            for p in rest.split("|") { parts.push(p.clone()) }
+            if parts.len() == 3 && parts[0].len() > 0 {
+                c.pins.push(Pin { key: parts[0].clone(), exe: parts[1].clone(), name: parts[2].clone() })
+            }
+        }
+    }
+    c
+}
+
+pub fn show(c: Config) -> str {
+    let out = "height=${c.height}\n"
+    for t in c.tray { out.push("tray=${t}\n") }
+    for p in c.pins { out.push("pin=${p.key}|${p.exe}|${p.name}\n") }
+    out
+}

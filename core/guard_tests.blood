@@ -1,0 +1,13 @@
+namespace core.guard
+
+test "a bar the user ended stays closed" {
+    assert after(0, 0) == .Stop
+    assert after(1, 0) == .Stop
+    assert after(0xFFFFFFFF, 0) == .Stop
+}
+
+test "a crash restarts the bar, but not forever" {
+    assert after(101, 0) == .Restart
+    assert after(0xC0000005, 2) == .Restart
+    assert after(0xC0000005, 3) == .Stop
+}

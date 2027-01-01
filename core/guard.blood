@@ -1,0 +1,14 @@
+/// What the guard does after the bar's process ends. The Windows taskbar is restored first, every time.
+namespace core.guard
+
+pub const MAX_RESTARTS: i64 = 3
+pub const STABLE_SECONDS: i64 = 60
+
+@derive(Copy, Eq, Show)
+pub enum Next { Stop, Restart }
+
+/// 0 is Quit; Task Manager and taskkill end a process with 1, Stop-Process with FFFFFFFF. Anything else is a crash.
+pub fn after(code: i64, restarts: i64) -> Next {
+    if code == 0 || code == 1 || code == 0xFFFFFFFF { return .Stop }
+    if restarts < MAX_RESTARTS { .Restart } else { .Stop }
+}

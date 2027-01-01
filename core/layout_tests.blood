@@ -1,0 +1,41 @@
+namespace core.layout
+
+fn sample(width: i64, apps: u64) -> Vec<Slot> {
+    place(width, core.metrics.of(24, 100), Content { apps, tray: 3, chevron: true, battery: false, clock_width: 110 })
+}
+
+test "parts never overlap and end at the right edge" {
+    let widths: Vec<i64> = [800, 1366, 3440]
+    let counts: Vec<u64> = [0, 1, 12, 60, 200]
+    for w in widths {
+        for n in counts {
+            let slots = sample(w, n)
+            let end: i64 = 0
+            for s in slots {
+                assert s.x >= end
+                assert s.width > 0
+                end = s.x + s.width
+            }
+            assert end == w
+        }
+    }
+}
+
+test "a click finds the part under it" {
+    let slots = sample(1366, 2)
+    assert hit(slots, 0) == .Some(slots[0])
+    assert hit(slots, 31) == .Some(Slot { part: .App(0), x: 30, width: 30 })
+    assert hit(slots, 1365) == find(slots, .Clock)
+    assert hit(slots, 300) is .None
+    assert hit(slots, 1366) is .None
+}
+
+test "many windows narrow the buttons first" {
+    let slots = sample(1366, 45)
+    let .Some(last) = find(slots, .App(44)) else {
+        assert false
+        return
+    }
+    assert last.width < 30
+    assert last.width >= 20
+}

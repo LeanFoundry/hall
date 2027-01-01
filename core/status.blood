@@ -1,0 +1,26 @@
+/// Status symbols (code points of Segoe Fluent Icons, shared with Segoe MDL2 Assets) and the volume wheel.
+namespace core.status
+
+pub fn volume_glyph(percent: i64, muted: bool) -> i64 {
+    if muted || percent < 0 { return 0xE74F }
+    if percent == 0 { 0xE992 } else if percent < 34 { 0xE993 } else if percent < 67 { 0xE994 } else { 0xE995 }
+}
+
+/// `kind`: 0 offline, 1 cable, 2 Wi-Fi.
+pub fn network_glyph(kind: i64) -> i64 {
+    if kind == 2 { 0xE701 } else if kind == 1 { 0xE839 } else { 0xF384 }
+}
+
+/// Eleven symbols from empty to full; the charging set follows at E85A, with its full symbol apart.
+pub fn battery_glyph(percent: i64, charging: bool) -> i64 {
+    let step: i64 = if percent >= 100 { 10 } else if percent < 0 { 0 } else { percent / 10 }
+    if charging {
+        if step == 10 { 0xEA93 } else { 0xE85A + step }
+    } else if step == 10 { 0xE83F } else { 0xE850 + step }
+}
+
+/// Volume after a wheel turn of `delta` (120 per notch), two percent per notch.
+pub fn wheel_volume(percent: i64, delta: i64) -> i64 {
+    let v = percent + delta * 2 / 120
+    if v < 0 { 0 } else if v > 100 { 100 } else { v }
+}

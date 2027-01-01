@@ -1,0 +1,82 @@
+/// Where each part of a bar goes, left to right, and what is under the pointer.
+namespace core.layout
+
+@derive(Copy, Eq, Show)
+pub enum Part {
+    Start
+    App(u64)
+    Chevron
+    Tray(u64)
+    Network
+    Volume
+    Battery
+    Clock
+}
+
+@derive(Copy, Eq, Show)
+pub struct Slot { pub part: Part, pub x: i64, pub width: i64 }
+
+@derive(Copy)
+pub struct Content {
+    pub apps: u64
+    pub tray: u64
+    pub chevron: bool
+    pub battery: bool
+    pub clock_width: i64
+}
+
+/// The right group keeps its place; app buttons narrow, and the last ones drop out, when there is no room.
+pub fn place(width: i64, m: core.metrics.Metrics, c: Content) -> Vec<Slot> {
+    let small = m.tray + m.tray / 2
+    let fixed: i64 = if c.battery { 3 } else { 2 }
+    let chevron: i64 = if c.chevron { 1 } else { 0 }
+    let right = (c.tray.to_i64() + chevron + fixed) * small + c.clock_width
+    let right_start = if right < width { width - right } else { 0 }
+    let slots: Vec<Slot> = []
+    slots.push(Slot { part: .Start, x: 0, width: m.button_width })
+    let room = right_start - m.button_width - m.tray
+    let count = c.apps.to_i64()
+    let least = m.icon + 4
+    let each = if count > 0 && count * m.button_width > room { room / count } else { m.button_width }
+    let button = if each < least { least } else { each }
+    let x = m.button_width
+    for i in 0..c.apps {
+        if x + button > right_start { break }
+        slots.push(Slot { part: .App(i), x, width: button })
+        x += button
+    }
+    let r = right_start
+    if c.chevron {
+        slots.push(Slot { part: .Chevron, x: r, width: small })
+        r += small
+    }
+    for i in 0..c.tray {
+        slots.push(Slot { part: .Tray(i), x: r, width: small })
+        r += small
+    }
+    slots.push(Slot { part: .Network, x: r, width: small })
+    r += small
+    slots.push(Slot { part: .Volume, x: r, width: small })
+    r += small
+    if c.battery {
+        slots.push(Slot { part: .Battery, x: r, width: small })
+        r += small
+    }
+    slots.push(Slot { part: .Clock, x: r, width: c.clock_width })
+    slots
+}
+
+/// Only `x` counts: every pixel of the bar's height belongs to the part, the screen edge included.
+pub fn hit(slots: [Slot], x: i64) -> Option<Slot> {
+    for s in slots {
+        if x >= s.x && x < s.x + s.width { return .Some(s) }
+    }
+    .None
+}
+
+pub fn find(slots: [Slot], part: Part) -> Option<Slot> {
+    for s in slots {
+        if s.part == part { return .Some(s) }
+    }
+    .None
+}

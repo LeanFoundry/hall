@@ -1,0 +1,35 @@
+namespace core.metrics
+
+test "the sizes of the plan" {
+    let micro = of(24, 100)
+    assert micro.button == 22
+    assert micro.icon == 16
+    assert micro.tray == 16
+    assert micro.one_line
+    let tiny = of(28, 100)
+    assert tiny.button == 24
+    assert tiny.tray == 18
+    let old = of(36, 100)
+    assert old.button == 28
+    assert !old.one_line
+}
+
+test "every height and scale leaves room around the icons" {
+    let scales: Vec<i64> = [100, 125, 150, 200]
+    for scale in scales {
+        for step in 0..33 {
+            let h = MIN_HEIGHT + step.to_i64()
+            let m = of(h, scale)
+            assert m.height == px(h, scale)
+            assert m.button + 2 * m.pad == m.height
+            assert m.icon + 4 <= m.button
+            assert m.tray + 4 <= m.button
+            assert m.font < m.button
+        }
+    }
+}
+
+test "heights outside the range are clamped" {
+    assert of(3, 100).height == 24
+    assert of(500, 100).height == 56
+}

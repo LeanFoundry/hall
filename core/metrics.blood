@@ -1,0 +1,47 @@
+/// Sizes of the bar's parts, all derived from one number: the bar height.
+namespace core.metrics
+
+pub const MIN_HEIGHT: i64 = 24
+pub const MAX_HEIGHT: i64 = 56
+pub const DEFAULT_HEIGHT: i64 = 24
+
+/// Device pixels, except `one_line`.
+@derive(Copy, Eq, Show)
+pub struct Metrics {
+    pub height: i64
+    pub pad: i64
+    pub button: i64
+    pub button_width: i64
+    pub icon: i64
+    pub tray: i64
+    pub font: i64
+    pub one_line: bool
+}
+
+pub fn clamp_height(h: i64) -> i64 {
+    if h < MIN_HEIGHT { MIN_HEIGHT } else if h > MAX_HEIGHT { MAX_HEIGHT } else { h }
+}
+
+/// `logical` at `scale` percent, rounded to the nearest pixel.
+pub fn px(logical: i64, scale: i64) -> i64 { (logical * scale + 50) / 100 }
+
+pub fn of(height: i64, scale: i64) -> Metrics {
+    let h = clamp_height(height)
+    let pad: i64 = if h >= 36 { 4 } else if h >= 28 { 2 } else { 1 }
+    let icon: i64 = if h >= 52 { 32 } else if h >= 44 { 24 } else { 16 }
+    let inner = h - 2 * pad
+    let tray: i64 = if inner - 6 < 18 { inner - 6 } else { 18 }
+    let device = px(h, scale)
+    let device_pad = px(pad, scale)
+    let button = device - 2 * device_pad
+    Metrics {
+        height: device
+        pad: device_pad
+        button
+        button_width: button + px(8, scale)
+        icon: px(icon, scale)
+        tray: px(tray, scale)
+        font: px(12, scale)
+        one_line: h < 36
+    }
+}

@@ -1,0 +1,92 @@
+/// The app buttons: which windows count, how they group, and what a click does.
+namespace core.apps
+
+/// What Windows says about a top-level window.
+@derive(Copy)
+pub struct Facts {
+    pub visible: bool
+    pub cloaked: bool
+    pub owned: bool
+    pub tool: bool
+    pub app: bool
+    pub no_activate: bool
+    pub titled: bool
+}
+
+/// The documented taskbar rule: an unowned visible window, unless its styles say otherwise.
+pub fn on_taskbar(f: Facts) -> bool {
+    if !f.visible || f.cloaked || !f.titled { return false }
+    f.app || (!f.owned && !f.tool && !f.no_activate)
+}
+
+pub struct Window { pub handle: i64, pub key: str, pub exe: str, pub name: str }
+
+pub struct Button {
+    pub key: str
+    pub exe: str
+    pub name: str
+    pub pinned: bool
+    pub windows: Vec<i64>
+}
+
+pub fn index_of(buttons: [Button], key: str) -> Option<u64> {
+    for i in 0..buttons.len() {
+        if buttons[i].key == key { return .Some(i) }
+    }
+    .None
+}
+
+/// Brings the buttons up to date. Buttons and their windows keep their order; new ones go last.
+pub fn sync(old: [Button], windows: [Window]) -> Vec<Button> {
+    let all: Vec<Button> = []
+    for b in old {
+        let kept: Vec<i64> = []
+        for h in b.windows {
+            for w in windows {
+                if w.handle == h && w.key == b.key { kept.push(h) }
+            }
+        }
+        all.push(Button { key: b.key.clone(), exe: b.exe.clone(), name: b.name.clone(), pinned: b.pinned, windows: kept })
+    }
+    for w in windows {
+        if index_of(all, w.key) is .Some(i) {
+            if !all[i].windows.contains(w.handle) { all[i].windows.push(w.handle) }
+        } else {
+            all.push(Button { key: w.key.clone(), exe: w.exe.clone(), name: w.name.clone(), pinned: false, windows: [w.handle] })
+        }
+    }
+    tidy(all)
+}
+
+/// Drops the buttons that are neither pinned nor in use.
+pub fn tidy(buttons: [Button]) -> Vec<Button> {
+    let live: Vec<Button> = []
+    for b in buttons {
+        if b.pinned || b.windows.len() > 0 { live.push(b.duplicate()) }
+    }
+    live
+}
+
+pub fn Button.duplicate(b: Button) -> Button {
+    Button { key: b.key.clone(), exe: b.exe.clone(), name: b.name.clone(), pinned: b.pinned, windows: b.windows.clone() }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Action { Launch, Activate(i64), Minimize(i64), Choose }
+
+pub fn click(b: Button, foreground: i64) -> Action {
+    if b.windows.len() == 0 { return .Launch }
+    if b.windows.len() > 1 { return .Choose }
+    if b.windows[0] == foreground { .Minimize(b.windows[0]) } else { .Activate(b.windows[0]) }
+}
+
+/// The buttons after the one at `from` is dragged to `to`.
+pub fn reorder(buttons: [Button], from: u64, to: u64) -> Vec<Button> {
+    let out: Vec<Button> = []
+    for i in 0..buttons.len() {
+        if i == to && to < from { out.push(buttons[from].duplicate()) }
+        if i != from { out.push(buttons[i].duplicate()) }
+        if i == to && to >= from { out.push(buttons[from].duplicate()) }
+    }
+    out
+}

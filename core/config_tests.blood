@@ -1,0 +1,17 @@
+namespace core.config
+
+test "a file reads back as written" {
+    let c = Config { height: 30, pins: [Pin { key: "k", exe: "C:\\a b\\x.exe", name: "X" }], tray: ["one.exe"] }
+    let back = parse(show(c))
+    assert back.height == 30
+    assert back.pins.len() == 1
+    assert back.pins[0].exe == "C:\\a b\\x.exe"
+    assert back.tray[0] == "one.exe"
+}
+
+test "bad input falls back" {
+    assert parse("").height == 24
+    assert parse("height=abc").height == 24
+    assert parse("height=9000\r\nnonsense").height == 56
+    assert parse("pin=|x|y\npin=a|b").pins.len() == 0
+}

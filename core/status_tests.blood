@@ -1,0 +1,16 @@
+namespace core.status
+
+test "wheel limits" {
+    assert wheel_volume(99, 120) == 100
+    assert wheel_volume(1, -120) == 0
+    assert wheel_volume(50, -240) == 46
+}
+
+test "symbols" {
+    assert volume_glyph(50, true) == volume_glyph(-1, false)
+    assert volume_glyph(100, false) == 0xE995
+    assert battery_glyph(99, false) == 0xE859
+    assert battery_glyph(100, false) == 0xE83F
+    assert battery_glyph(-1, true) == 0xE85A
+    assert battery_glyph(100, true) == 0xEA93
+}

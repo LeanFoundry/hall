@@ -1,0 +1,2 @@
+/// Everything the bar decides without asking Windows. Tested in WSL.
+Package { name: "core", caps: [] }

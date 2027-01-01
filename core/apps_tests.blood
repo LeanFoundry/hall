@@ -1,0 +1,64 @@
+namespace core.apps
+
+fn win(handle: i64, key: str) -> Window { Window { handle, key: key.clone(), exe: key.clone(), name: key.clone() } }
+
+fn pin(key: str) -> Button { Button { key: key.clone(), exe: key.clone(), name: key.clone(), pinned: true, windows: [] } }
+
+fn plain() -> Facts {
+    Facts { visible: true, cloaked: false, owned: false, tool: false, app: false, no_activate: false, titled: true }
+}
+
+test "the taskbar rule" {
+    assert on_taskbar(plain())
+    let f = plain()
+    f.cloaked = true
+    assert !on_taskbar(f)
+    let owned = plain()
+    owned.owned = true
+    assert !on_taskbar(owned)
+    owned.app = true
+    assert on_taskbar(owned)
+    let tool = plain()
+    tool.tool = true
+    assert !on_taskbar(tool)
+    let bare = plain()
+    bare.titled = false
+    assert !on_taskbar(bare)
+}
+
+test "windows group by app and pins stay when closed" {
+    let b = sync([pin("a"), pin("b")], [win(1, "b"), win(2, "c"), win(3, "b")])
+    assert b.len() == 3
+    assert b[0].windows.len() == 0
+    assert b[1].windows.len() == 2
+    assert b[2].key == "c"
+    let after = sync(b, [win(3, "b")])
+    assert after.len() == 2
+    assert after[1].windows[0] == 3
+}
+
+test "order survives a different window order" {
+    let b = sync([], [win(1, "a"), win(2, "a"), win(3, "z")])
+    let again = sync(b, [win(3, "z"), win(2, "a"), win(1, "a")])
+    assert again[0].key == "a"
+    assert again[0].windows[0] == 1
+}
+
+test "clicks" {
+    let b = sync([pin("p")], [win(1, "a"), win(2, "g"), win(3, "g")])
+    assert click(b[0], 0) == .Launch
+    assert click(b[1], 9) == .Activate(1)
+    assert click(b[1], 1) == .Minimize(1)
+    assert click(b[2], 2) == .Choose
+}
+
+test "dragging a button" {
+    let b = reorder([pin("a"), pin("b"), pin("c")], 0, 2)
+    assert b.len() == 3
+    assert b[2].key == "a"
+    assert b[0].key == "b"
+    let back = reorder(b, 2, 0)
+    assert back[0].key == "a"
+    assert back[2].key == "c"
+    assert reorder(back, 1, 1)[1].key == "b"
+}
