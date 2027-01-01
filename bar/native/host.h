@@ -45,6 +45,7 @@ extern Surface surfaces[SURFACES];
 extern Bar bars[MAX_BARS];
 extern int bar_count;
 extern bool live;
+extern bool alone; // Explorer does not run: its other duties are the bar's too
 extern bool windows_dirty, tray_dirty;
 
 extern void (*at_rest)(void); // called when the window has not been drawn for a while
@@ -88,6 +89,8 @@ bool field_has_keys(void);
 
 // tasks.c
 bool as_admin(const wchar_t *parameters);
+int32_t wb_tasks_startups(void);
+bool startup_on(int i, const wchar_t **command, bool *file);
 
 // setup.c
 void start_entries(void);
@@ -109,11 +112,17 @@ LRESULT password_color(HDC dc);
 // search.c
 bool lone_key(bool start, bool down, bool fresh);
 int start_hotkey(HWND h);
+void wb_search_quit(void);
+
+// session.c
+bool session_message(UINT m);
 
 // tray.c
 void tray_start(void);
 void tray_keep(void);
 void tray_stop(void);
+RECT app_bars_leave(RECT area);
+bool app_bar_move(HWND h, UINT edge, RECT *r, bool keep);
 
 // windows.c
 void windows_start(HWND listener);

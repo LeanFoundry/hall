@@ -701,6 +701,13 @@ size_t wb_tasks_startup(int32_t i, uint8_t *out, size_t cap) {
     return narrow(line, out, cap);
 }
 
+// For the sign-in of a PC without Explorer. False: this one is switched off. `file`: the command is a file of a startup folder.
+bool startup_on(int i, const wchar_t **command, bool *file) {
+    *command = startups[i].command;
+    *file = startups[i].source >= 3;
+    return startups[i].on;
+}
+
 int32_t wb_tasks_startup_set(int32_t i, bool on) {
     BYTE state[12] = { on ? 2 : 3 };
     const Source *s = &sources[startups[i].source];

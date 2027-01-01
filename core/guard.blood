@@ -12,3 +12,17 @@ pub fn after(code: i64, restarts: i64) -> Next {
     if code == 0 || code == 1 || code == 0xFFFFFFFF { return .Stop }
     if restarts < MAX_RESTARTS { .Restart } else { .Stop }
 }
+
+/// The bar ends with this when the settings bring Explorer back.
+pub const BACK: i64 = 4
+
+/// In place of Explorer: start the part again, or give Windows back to Explorer until the next sign-in, with Hall's bar over it, or for good.
+@derive(Copy, Eq, Show)
+pub enum Shell { Again, Explorer, Beside, Broken }
+
+/// The user cannot close the desktop, so whatever ends it is a failure.
+pub fn shell_after(bar: bool, code: i64, restarts: i64) -> Shell {
+    if bar && code == BACK { return .Beside }
+    if bar && (code == 0 || code == 1 || code == 0xFFFFFFFF) { return .Explorer }
+    if restarts < MAX_RESTARTS { .Again } else { .Broken }
+}

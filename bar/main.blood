@@ -2,7 +2,8 @@
 ///
 /// hall          a preview above the taskbar in use: changes nothing else
 /// hall --live   the guard: runs the bar in place of the Windows taskbar and puts that back at the end
-/// hall --bar N  the bar itself, started by the guard; N is the taskbar state to restore
+/// hall --shell  the guard in place of Explorer, started by Windows at sign-in: runs the bar and the desktop; with "now" it ends Explorer first
+/// hall --bar N  the bar itself, started by a guard; N is the taskbar state to restore, -1 without Explorer
 /// hall --search the search window and Start, started by the bar; with "show" or "start" one of them opens at once
 /// hall --files [folder]  the file manager
 /// hall --tasks Task Manager
@@ -21,9 +22,10 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let mode = if args.len() > 0 { args[0].clone() } else { "" }
         if mode == "--live" { return guard() }
+        if mode == "--shell" { return shell(args.len() > 1 && args[1] == "now") }
         if mode == "--bar" {
             let state = if args.len() > 1 { std.num.parse_i64(args[1]) ?? 2 } else { 2 }
-            run(true, state.to_i32())
+            return run(true, state.to_i32())
         } else if mode == "--search" {
             search(if args.len() < 2 { 0 } else if args[1] == "start" { 2 } else if args[1] == "show" { 1 } else { 0 })
         } else if mode == "--files" {
@@ -41,7 +43,7 @@ pub fn main() -> u8 {
         } else if mode == "--quit" {
             if !Host.close_running() { Host.say(std.bytes.of_str("Hall is not running.")) }
         } else {
-            run(false, 2)
+            return run(false, 2)
         }
         0
     }
@@ -55,6 +57,7 @@ fn guard() -> u8 needs { Host } {
         Host.say(std.bytes.of_str("${name} already replaces the Windows taskbar. Close it first, then start Hall again."))
         return 1
     }
+    if !Host.guard() { return 1 }
     let state = Host.taskbar_state()
     let restarts: i64 = 0
     loop {
@@ -73,7 +76,43 @@ fn guard() -> u8 needs { Host } {
     }
 }
 
-fn run(live: bool, state: i32) needs { Host, std.sys.Env, std.sys.Fs } {
+fn shell(now: bool) -> u8 needs { Host } {
+    if !Host.shell_begin(now) { return 0 }
+    let restarts: [i64; 2] = [0, 0]
+    for part in 0..2 { Host.shell_run(part.to_i32()) }
+    loop {
+        let code: i64 = 0
+        let seconds: i32 = 0
+        let part = Host.shell_wait(mut code, mut seconds)
+        // The user signs out.
+        if part < 0 { return 0 }
+        let i = part.to_u64()
+        if seconds.to_i64() >= core.guard.STABLE_SECONDS { restarts[i] = 0 }
+        match core.guard.shell_after(part == 0, code, restarts[i]) {
+            .Again => {
+                restarts[i] += 1
+                Host.shell_run(part)
+            }
+            .Explorer => {
+                Host.shell_end(0)
+                return 0
+            }
+            .Beside => {
+                Host.shell_end(1)
+                return 0
+            }
+            .Broken => {
+                Host.shell_end(2)
+                let what = if part == 0 { "bar" } else { "desktop" }
+                Host.say(std.bytes.of_str("Hall's ${what} stopped working several times (code ${code}). Explorer is back, also for the next sign-in."))
+                return 0
+            }
+        }
+    }
+}
+
+/// Returns what the process ends with.
+fn run(live: bool, state: i32) -> u8 needs { Host, std.sys.Env, std.sys.Fs } {
     Host.start(live, state)
     let config = read_config()
     let buttons: Vec<core.apps.Button> = []
@@ -90,6 +129,7 @@ fn run(live: bool, state: i32) needs { Host, std.sys.Env, std.sys.Fs } {
     load_status(mut s)
     load_bars(mut s)
     if live { Host.search(0) }
+    let code: u8 = 0
     loop {
         if Host.now() - s.checked >= 1000 { load_status(mut s) }
         settle(mut s)
@@ -97,10 +137,14 @@ fn run(live: bool, state: i32) needs { Host, std.sys.Env, std.sys.Fs } {
         let waiting = s.panel != .Closed || (s.hover is .Some(_) && !s.quiet)
         let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
         if !Host.next(mut ev, if waiting { 60 } else { 1000 }) { continue }
-        if ev.kind == EV_QUIT { break }
+        if ev.kind == EV_QUIT {
+            code = ev.data.to_u8()
+            break
+        }
         handle(mut s, ev)
     }
     Host.stop()
+    code
 }
 
 fn handle(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {

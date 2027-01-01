@@ -5,7 +5,7 @@ namespace bar
 struct Options {
     config: core.config.Config, config_text: str, tray_text: str
     programs: Vec<core.settings.Program>, names: Vec<str>
-    starts: bool, folders: bool, battery: bool
+    starts: bool, folders: bool, shell: bool, alone: bool, battery: bool
     width: i64, height: i64, scale: i64, theme: Theme, plan: core.settings.Plan, scroll: i64, grip: i64
     hover: Option<core.settings.Part>, press: Option<core.settings.Part>, focus: Option<core.settings.Part>
 }
@@ -22,7 +22,7 @@ fn settings() needs { Host, std.sys.Env, std.sys.Fs } {
     Host.status(mut now)
     let s = Options {
         config: core.config.parse(""), config_text: "", tray_text: "", programs: [], names: []
-        starts: false, folders: false, battery: now.battery >= 0
+        starts: false, folders: false, shell: false, alone: false, battery: now.battery >= 0
         width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }
         plan: core.settings.Plan { boxes: [], length: 0, screen: 0 }, scroll: 0, grip: 0
         hover: .None, press: .None, focus: .None
@@ -60,12 +60,17 @@ fn load_options(mut s: Options, first: bool) needs { Host, std.sys.Env, std.sys.
     let tray = std.sys.Fs.read_text(tray_path()) catch { _ => "" }
     let starts = Host.autostart(-1)
     let folders = Host.folders(-1)
-    if !first && config == s.config_text && tray == s.tray_text && starts == s.starts && folders == s.folders { return }
+    let shell = Host.shell_entry(-1)
+    let alone = Host.shell_now(-1)
+    let same = starts == s.starts && folders == s.folders && shell == s.shell && alone == s.alone
+    if !first && config == s.config_text && tray == s.tray_text && same { return }
     s.config = core.config.parse(config)
     s.config_text = config
     s.tray_text = tray
     s.starts = starts
     s.folders = folders
+    s.shell = shell
+    s.alone = alone
     s.programs = []
     s.names = []
     let known = core.settings.parse(s.tray_text)
@@ -88,6 +93,11 @@ fn change_option(mut s: Options, part: core.settings.Part) needs { Host, std.sys
         let _ = Host.autostart(if s.starts { 0 } else { 1 })
     } else if part == .Folders {
         let _ = Host.folders(if s.folders { 0 } else { 1 })
+    } else if part == .Shell {
+        let _ = Host.shell_entry(if s.shell { 0 } else { 1 })
+    } else if part == .Alone {
+        // The switch moves when the change is done: the window looks once a second.
+        if s.alone || Host.shell_ask() { let _ = Host.shell_now(if s.alone { 0 } else { 1 }) }
     } else {
         // The bar may have written the file since: only this one thing changes.
         let config = read_config()
@@ -155,6 +165,8 @@ fn on_options(mut s: Options, ev: Event) needs { Host, std.sys.Env, std.sys.Fs }
             .Starts => change_option(mut s, part)
             .Folders => change_option(mut s, part)
             .WinKey => change_option(mut s, part)
+            .Shell => change_option(mut s, part)
+            .Alone => change_option(mut s, part)
             _ => {}
         }
     } else if ev.kind == EV_WHEEL {
@@ -244,7 +256,15 @@ fn draw_options(s: Options) needs { Host } {
             }
             .WinKey => {
                 symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE765)
-                option_row(s, c, b, "Windows key opens Hall's Start", "", s.config.winkey)
+                option_row(s, c, b, "Windows key opens Hall's Start", "", s.config.winkey || s.alone)
+            }
+            .Shell => {
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE7B5)
+                option_row(s, c, b, "Replace Explorer from the next sign-in", "", s.shell)
+            }
+            .Alone => {
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE7F4)
+                option_row(s, c, b, "Run without Explorer now", "", s.alone)
             }
             .Program(i) => {
                 let p = s.programs[i]

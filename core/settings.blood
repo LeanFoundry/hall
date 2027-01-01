@@ -63,6 +63,9 @@ pub enum Part {
     Starts
     Folders
     WinKey
+    /// Hall in place of Explorer: from the next sign-in, and now.
+    Shell
+    Alone
     Program(u64)
     /// The row with the heights, and a group with its title: nothing to click.
     Heights
@@ -99,13 +102,14 @@ pub fn layout(width: i64, height: i64, scale: i64, programs: u64, heights: u64, 
     let lines = if programs == 0 { 1 } else { programs.to_i64() }
     let tray = title + row * lines
     let items = title + row * 5
+    let bar = title + row * 7
     let wide = two_columns(width, scale)
     let column = if wide { (width - edge * 3) / 2 } else { width - edge * 2 }
     let right = if wide { edge * 2 + column } else { edge }
     let start = top + core.metrics.px(8, scale)
     let left: Vec<i64> = [edge, right, right]
-    let tops: Vec<i64> = [if wide { start } else { start + (items + edge) * 2 }, start, start + items + edge]
-    let sizes: Vec<i64> = [tray, items, items]
+    let tops: Vec<i64> = [if wide { start } else { start + items + bar + edge * 2 }, start, start + items + edge]
+    let sizes: Vec<i64> = [tray, items, bar]
     let last: i64 = 0
     for g in 0..3 { if tops[g] + sizes[g] > last { last = tops[g] + sizes[g] } }
     let length = last + edge - top
@@ -116,9 +120,9 @@ pub fn layout(width: i64, height: i64, scale: i64, programs: u64, heights: u64, 
         let natural = screen * screen / length
         let least = core.metrics.px(28, scale)
         let thumb = if natural < least { least } else { natural }
-        let bar = core.metrics.px(12, scale)
-        boxes.push(Box { part: .Thumb, x: width - bar, y: top + (screen - thumb) * down / (length - screen), width: bar, height: thumb })
-        boxes.push(Box { part: .Track, x: width - bar, y: top, width: bar, height: screen })
+        let side = core.metrics.px(12, scale)
+        boxes.push(Box { part: .Thumb, x: width - side, y: top + (screen - thumb) * down / (length - screen), width: side, height: thumb })
+        boxes.push(Box { part: .Track, x: width - side, y: top, width: side, height: screen })
     }
     for i in 0..programs { boxes.push(Box { part: .Program(i), x: left[0], y: tops[0] - down + title + row * i.to_i64(), width: column, height: row }) }
     for i in 0..5 { boxes.push(Box { part: .Item(i), x: left[1], y: tops[1] - down + title + row * i.to_i64(), width: column, height: row }) }
@@ -130,6 +134,8 @@ pub fn layout(width: i64, height: i64, scale: i64, programs: u64, heights: u64, 
     boxes.push(Box { part: .Starts, x: left[2], y: y + row * 2, width: column, height: row })
     boxes.push(Box { part: .Folders, x: left[2], y: y + row * 3, width: column, height: row })
     boxes.push(Box { part: .WinKey, x: left[2], y: y + row * 4, width: column, height: row })
+    boxes.push(Box { part: .Shell, x: left[2], y: y + row * 5, width: column, height: row })
+    boxes.push(Box { part: .Alone, x: left[2], y: y + row * 6, width: column, height: row })
     for g in 0..3 { boxes.push(Box { part: .Group(g), x: left[g], y: tops[g] - down, width: column, height: sizes[g] }) }
     Plan { boxes, length, screen }
 }
@@ -166,6 +172,8 @@ pub fn stops(programs: u64, heights: u64, wide: bool) -> Vec<Part> {
     out.push(.Starts)
     out.push(.Folders)
     out.push(.WinKey)
+    out.push(.Shell)
+    out.push(.Alone)
     if !wide { for i in 0..programs { out.push(.Program(i)) } }
     out
 }

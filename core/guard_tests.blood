@@ -11,3 +11,17 @@ test "a crash restarts the bar, but not forever" {
     assert after(0xC0000005, 2) == .Restart
     assert after(0xC0000005, 3) == .Stop
 }
+
+test "in place of Explorer, whatever ends the bar for good brings Explorer back" {
+    assert shell_after(true, 0, 0) == .Explorer
+    assert shell_after(true, 1, 0) == .Explorer
+    assert shell_after(true, BACK, 0) == .Beside
+    assert shell_after(true, 0xC0000005, 2) == .Again
+    assert shell_after(true, 0xC0000005, 3) == .Broken
+}
+
+test "the desktop is started again, but not forever" {
+    assert shell_after(false, 0, 0) == .Again
+    assert shell_after(false, 1, 2) == .Again
+    assert shell_after(false, 0, 3) == .Broken
+}

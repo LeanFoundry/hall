@@ -29,7 +29,7 @@ Hall needs no administrator rights and writes only to your own user account.
 
 ### Remove
 
-Switch off **Start when I sign in** and **Open folders with Hall** in the settings first. Then run `hall.exe --quit`, which brings the Windows taskbar back, and in PowerShell:
+Switch off **Start when I sign in**, **Open folders with Hall** and **Replace Explorer from the next sign-in** in the settings first. Then run `hall.exe --quit`, which brings the Windows taskbar back, and in PowerShell:
 
 ```powershell
 Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hall *.lnk"
@@ -52,6 +52,7 @@ Last, delete the folder with the program.
 | `hall --disk [X:]` | Shows what takes the room on a drive. In the Start menu and the bar's menu too. |
 | `hall --photo [FILE]` | Shows a picture and the others of its folder. In the Start menu and under "Open with" too. |
 | `hall --desktop` | Shows Hall's desktop in a window, to look at it while Explorer draws the real one. |
+| `hall --shell now` | Takes the place of Explorer until you sign out. |
 | `hall --settings` | Tray icons, bar items and height. In the Start menu and the bar's menu too. |
 | `hall --quit` | Closes the bar and the search window. |
 
@@ -140,11 +141,26 @@ Every picture Windows has a codec for, upright as the camera held it, and moving
 
 ## Desktop
 
-Hall can draw the desktop as well: the picture you chose in Windows for each screen, and Windows' own list of icons with its menus. Until Hall replaces Explorer, `hall --desktop` shows it in a window.
+Hall can draw the desktop as well: the picture you chose in Windows for each screen, and Windows' own list of icons with its menus. While Explorer runs, `hall --desktop` shows it in a window.
 
 - The icons start where Explorer has them. Hall keeps their places for each set of screens in `%APPDATA%\Hall`.
 - Right-click the desktop for the icon size, the order and "Show desktop icons".
 - The picture is drawn once at the size of the screen and kept in a temporary file, not in memory.
+
+## Without Explorer
+
+Hall can take the place of Explorer, which draws the taskbar, the desktop and the Start menu in Windows. Two switches in the settings do it:
+
+- **Run without Explorer now** ends Explorer, and with it its folder windows. Your other programs stay open. Switched off, Explorer comes back with Hall's bar over it.
+- **Replace Explorer from the next sign-in** makes Hall your account's shell. Hall then starts your sign-in programs too, those you switched off in Task Manager left out. Other accounts on the PC keep Explorer.
+
+If a part of Hall fails, Hall starts it again. After the third time in a row Explorer comes back by itself, also for the next sign-in. Quitting Hall brings Explorer back until the next sign-in.
+
+**If the screen stays empty**, for example because `hall.exe` was moved: press Ctrl+Alt+Del, choose Task Manager, run `explorer.exe`. To undo the switch without Hall, run this in PowerShell and sign in again:
+
+```powershell
+Remove-ItemProperty "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" Shell
+```
 
 ## Build
 
@@ -160,6 +176,8 @@ build/photo_test.exe          # reading and drawing pictures, on ones it makes
 build/panels_test.exe         # the panels' lists and texts
 build/desktop_test.exe        # drawing the desktop's picture on two screens
 build/setup_test.exe          # the folder switch and "Open with", on registry keys of its own
+build/session_test.exe        # the sign-in entry and the sign-in programs, on registry keys of its own
+build/tray_test.exe           # the space for other programs' bars
 ```
 
 `core/` decides sizes, layout, grouping and settings. `bar/*.blood` is the event loop and drawing. `bar/native/` talks to Windows.

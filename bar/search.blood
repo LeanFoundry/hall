@@ -45,7 +45,7 @@ fn search(what: i32) needs { Host, std.sys.Env, std.sys.Fs } {
     let name: [u8; 1024] = [0; 1024]
     let size = Host.user(mut name)
     s.user = std.text.from_utf8_lossy(name[0..size])
-    Host.search_keys(read_config().winkey)
+    Host.search_keys(takes_winkey())
     if what != 0 { open_search(mut s, what == 2) }
     loop {
         let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
@@ -58,13 +58,16 @@ fn search(what: i32) needs { Host, std.sys.Env, std.sys.Fs } {
     }
 }
 
+/// Without Explorer there is no other Start menu.
+fn takes_winkey() -> bool needs { Host, std.sys.Env, std.sys.Fs } { read_config().winkey || Host.shell_now(-1) }
+
 fn on_search(mut s: Search, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
     if ev.kind == EV_HOTKEY {
         let start = ev.data == 2
         if s.open && s.start == start && ev.data != 1 { close_search(mut s) } else { open_search(mut s, start) }
         return
     }
-    if ev.kind == EV_CONFIG { Host.search_keys(read_config().winkey) }
+    if ev.kind == EV_CONFIG { Host.search_keys(takes_winkey()) }
     if ev.kind == EV_READY { load_apps(mut s) }
     if !s.open { return }
     if ev.kind == EV_BLUR { close_search(mut s) }

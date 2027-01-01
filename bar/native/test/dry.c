@@ -11,6 +11,26 @@ void __wrap_wb_set_volume(int32_t percent) { say("volume", percent, 0); }
 void __wrap_wb_toggle_mute(void) { say("mute", 0, 0); }
 bool __wrap_wb_autostart(int32_t want) { say("autostart", want, 0); return false; }
 bool __wrap_wb_folders(int32_t want) { say("folders", want, 0); return false; }
+bool __wrap_wb_shell_entry(int32_t want) { if (want >= 0) say("shell_entry", want, 0); return false; }
+bool __wrap_wb_shell_now(int32_t want) { if (want >= 0) say("shell_now", want, 0); return getenv("DRY_ALONE"); }
+bool __wrap_wb_shell_ask(void) { say("shell_ask", 0, 0); return getenv("DRY_YES"); }
+bool __wrap_wb_guard(void) { say("guard", 0, 0); return false; }
+bool __wrap_wb_shell_begin(bool now) { say("shell_begin", now, 0); return getenv("DRY_ENDS"); }
+void __wrap_wb_shell_run(int32_t part) { say("shell_run", part, 0); }
+void __wrap_wb_shell_end(int32_t how) { say("shell_end", how, 0); }
+// DRY_ENDS: "part code seconds" for each part that ends, one after the other, with commas between them.
+int32_t __wrap_wb_shell_wait(int64_t *code, int32_t *seconds) {
+    static const char *at;
+    long long c = 0;
+    int part = -1, s = 0;
+    at = at ? strchr(at, ',') : getenv("DRY_ENDS");
+    if (!at) return -1;
+    if (*at == ',') at++;
+    sscanf(at, "%d %lld %d", &part, &c, &s);
+    *code = c;
+    *seconds = s;
+    return part;
+}
 int32_t __wrap_wb_menu(int32_t, int32_t, const uint8_t *text, size_t n) {
     fprintf(stderr, "menu\n%.*s\n", (int)n, text);
     fflush(stderr);

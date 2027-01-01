@@ -79,8 +79,11 @@ void reserve_strips(void) {
         MONITORINFO mi = { sizeof mi };
         if (!GetMonitorInfoW(bars[i].monitor, &mi)) continue;
         // Space that other programs keep on the other edges stays theirs.
-        if (mi.rcWork.bottom == bars[i].rect.top) continue;
-        mi.rcWork.bottom = bars[i].rect.top;
+        RECT free = alone ? mi.rcMonitor : mi.rcWork;
+        free.bottom = bars[i].rect.top;
+        if (alone) free = app_bars_leave(free);
+        if (EqualRect(&free, &mi.rcWork)) continue;
+        mi.rcWork = free;
         set_work(mi.rcWork);
     }
 }

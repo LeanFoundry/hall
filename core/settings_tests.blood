@@ -40,7 +40,7 @@ test "two columns in a wide window, one in a narrow one" {
     assert tray.x + tray.width < item.x
     let narrow = layout(500, 600, 100, 5, 6, 0)
     let below = must(narrow.boxes, .Program(0))
-    let above = must(narrow.boxes, .WinKey)
+    let above = must(narrow.boxes, .Alone)
     assert below.x == above.x
     assert below.y > above.y + above.height
 }
@@ -58,7 +58,7 @@ test "the end of the page can be reached, and the top row covers the rest" {
 }
 
 test "nothing to scroll without need" {
-    let plan = layout(900, 600, 100, 5, 6, 50)
+    let plan = layout(900, 700, 100, 5, 6, 50)
     assert find(plan.boxes, .Thumb) is .None
     assert must(plan.boxes, .Group(0)).y == 40
 }

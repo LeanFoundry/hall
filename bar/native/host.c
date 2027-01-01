@@ -13,7 +13,7 @@ typedef struct { int32_t light; uint32_t accent; } Theme;
 Surface surfaces[SURFACES];
 Bar bars[MAX_BARS];
 int bar_count;
-bool live, windows_dirty = true, tray_dirty;
+bool live, alone, windows_dirty = true, tray_dirty;
 
 static Event queue[256];
 static unsigned head, tail;
@@ -108,6 +108,8 @@ LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, m, wp, lp);
 }
 
+enum { BACK_TO_EXPLORER = 4 }; // what the bar ends with, see core.guard
+
 // A hidden top-level window for what Windows tells every program.
 // The settings window sends it to the bars.
 UINT settings_message(void) {
@@ -119,6 +121,7 @@ static LRESULT CALLBACK listener_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_DISPLAYCHANGE || m == WM_DPICHANGED || (m == WM_SETTINGCHANGE && wp != SPI_SETWORKAREA)) screen_dirty = true;
     else if (m == taskbar_created && m) screen_dirty = windows_dirty = true;
     else if (m == settings_message()) emit(EV_CONFIG, -1, 0, 0, 0);
+    else if (session_message(m)) emit(EV_QUIT, -1, 0, 0, BACK_TO_EXPLORER);
     else if (m == WM_ENDSESSION && wp && live) restore_taskbar(old_state);
     else if (windows_message(m, wp, lp)) return 0;
     return DefWindowProcW(h, m, wp, lp);
@@ -240,6 +243,7 @@ void dark_menus(void) {
 void wb_start(bool for_real, int32_t state) {
     live = for_real;
     old_state = state;
+    alone = live && state < 0;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     dark_menus();

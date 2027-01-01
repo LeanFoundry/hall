@@ -446,6 +446,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (wp == SPI_SETWORKAREA && real) { look_at_screens(); emit(EV_SCREEN, PANEL, 0, 0, 0); }
         if (view_window) SendMessageW(view_window, m, wp, lp); // it shows or hides the icons, file endings and the like
         return 0;
+    case WM_SYSCOMMAND:
+        if (real && (wp & 0xFFF0) == SC_CLOSE) return 0; // Alt+F4
+        break;
     case WM_CLOSE:
         emit(EV_QUIT, PANEL, 0, 0, 0);
         return 0;

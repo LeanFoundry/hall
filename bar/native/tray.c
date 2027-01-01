@@ -128,13 +128,90 @@ static LRESULT forward(const COPYDATASTRUCT *c, WPARAM wp) {
     return (LRESULT)answer;
 }
 
+// Bars of other programs, which keep an edge of the screen free for themselves. Used only while there is no Explorer.
+static struct { HWND hwnd; UINT message, edge; RECT rect; } app_bars[16];
+static int app_bar_count;
+
+static int app_bar_of(HWND h) {
+    for (int i = 0; i < app_bar_count; i++) if (app_bars[i].hwnd == h) return i;
+    return -1;
+}
+
+static void cut(RECT *area, UINT edge, const RECT *r) {
+    RECT both;
+    if (!IntersectRect(&both, area, r)) return;
+    if (edge == ABE_LEFT) area->left = r->right;
+    if (edge == ABE_RIGHT) area->right = r->left;
+    if (edge == ABE_TOP) area->top = r->bottom;
+    if (edge == ABE_BOTTOM) area->bottom = r->top;
+}
+
+// What they leave of `area`.
+RECT app_bars_leave(RECT area) {
+    for (int i = 0; i < app_bar_count; i++) cut(&area, app_bars[i].edge, &app_bars[i].rect);
+    return area;
+}
+
+static void tell_app_bars(HWND but) {
+    for (int i = 0; i < app_bar_count; i++) if (app_bars[i].hwnd != but) PostMessageW(app_bars[i].hwnd, app_bars[i].message, ABN_POSCHANGED, 0);
+    reserve_strips();
+}
+
+static void drop_app_bar(int i) {
+    app_bars[i] = app_bars[--app_bar_count];
+    tell_app_bars(nullptr);
+}
+
+// Moves the rectangle that a program asks for to the free part of its edge, and keeps it there.
+bool app_bar_move(HWND h, UINT edge, RECT *r, bool keep) {
+    MONITORINFO mi = { sizeof mi };
+    HMONITOR on = MonitorFromRect(r, MONITOR_DEFAULTTONEAREST);
+    int own = app_bar_of(h), wide = r->right - r->left, high = r->bottom - r->top;
+    if (own < 0 || edge > ABE_BOTTOM || !GetMonitorInfoW(on, &mi)) return false;
+    RECT area = mi.rcMonitor;
+    for (int i = 0; i < bar_count; i++) if (bars[i].monitor == on) area.bottom = bars[i].rect.top;
+    for (int i = 0; i < app_bar_count; i++) if (i != own) cut(&area, app_bars[i].edge, &app_bars[i].rect);
+    *r = (RECT){ max(r->left, area.left), max(r->top, area.top), min(r->right, area.right), min(r->bottom, area.bottom) };
+    if (edge == ABE_LEFT) { r->left = area.left; r->right = area.left + wide; }
+    if (edge == ABE_RIGHT) { r->right = area.right; r->left = area.right - wide; }
+    if (edge == ABE_TOP) { r->top = area.top; r->bottom = area.top + high; }
+    if (edge == ABE_BOTTOM) { r->bottom = area.bottom; r->top = area.bottom - high; }
+    if (!keep || (EqualRect(r, &app_bars[own].rect) && app_bars[own].edge == edge)) return true;
+    app_bars[own].rect = *r;
+    app_bars[own].edge = edge;
+    tell_app_bars(h);
+    return true;
+}
+
+static LRESULT own_app_bar(uint32_t message, HWND h, const uint8_t *d) {
+    int i = app_bar_of(h);
+    if (message == ABM_NEW) {
+        if (i >= 0 || app_bar_count == 16) return FALSE;
+        app_bars[app_bar_count].hwnd = h;
+        app_bars[app_bar_count].message = u32(d, 8);
+        app_bars[app_bar_count++].rect = (RECT){ 0 };
+        return TRUE;
+    }
+    if (message == ABM_REMOVE && i >= 0) drop_app_bar(i);
+    return TRUE;
+}
+
 // SHAppBarMessage from any program. Explorer keeps the list; only "where is the taskbar?" is ours to answer.
 static LRESULT app_bar(const COPYDATASTRUCT *c, WPARAM wp) {
     const uint8_t *d = c->lpData;
     if (c->cbData < 0x34) return 0;
     uint32_t message = u32(d, 0x28);
+    HWND from = (HWND)(intptr_t)(int32_t)u32(d, 4);
+    UINT edge = ABE_BOTTOM;
+    RECT at = bars[0].rect;
     if (message == ABM_GETSTATE) return ABS_ALWAYSONTOP;
-    if (message != ABM_GETTASKBARPOS) return forward(c, wp);
+    if (message != ABM_GETTASKBARPOS) {
+        if (!alone) return forward(c, wp);
+        if (message != ABM_QUERYPOS && message != ABM_SETPOS) return own_app_bar(message, from, d);
+        edge = u32(d, 0x0C);
+        memcpy(&at, d + 0x10, sizeof at);
+        if (!app_bar_move(from, edge, &at, message == ABM_SETPOS)) return FALSE;
+    }
     bool wide = c->cbData >= 0x40;
     HANDLE shared = (HANDLE)(intptr_t)(wide ? *(const int64_t *)(d + 0x30) : (int64_t)u32(d, 0x2C));
     DWORD pid = u32(d, wide ? 0x38 : 0x30);
@@ -144,9 +221,8 @@ static LRESULT app_bar(const COPYDATASTRUCT *c, WPARAM wp) {
     BOOL (WINAPI *unlock)(void *) = (BOOL (WINAPI *)(void *))(void *)GetProcAddress(api, MAKEINTRESOURCEA(9));
     uint8_t *out = lock && unlock ? lock(shared, pid) : nullptr;
     if (!out) return 0;
-    UINT edge = ABE_BOTTOM;
     memcpy(out + 0x0C, &edge, 4);
-    memcpy(out + 0x10, &bars[0].rect, 16);
+    memcpy(out + 0x10, &at, 16);
     unlock(out);
     return TRUE;
 }
@@ -191,6 +267,7 @@ void tray_keep(void) {
         SetWindowPos(notify, nullptr, half, 0, half, r.bottom - r.top, SWP_NOACTIVATE | SWP_NOZORDER);
     }
     for (int i = count - 1; i >= 0; i--) if (!IsWindow(icons[i].hwnd)) drop(&icons[i]);
+    for (int i = app_bar_count - 1; i >= 0; i--) if (!IsWindow(app_bars[i].hwnd)) drop_app_bar(i);
 }
 
 void tray_stop(void) {
