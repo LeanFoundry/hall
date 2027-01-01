@@ -5,17 +5,20 @@
 #include <winioctl.h>
 #include <process.h>
 
-enum { MAX_ENTRIES = 1 << 24, MAX_ROOTS = 26, WORKERS = 6, LONGEST = 32768, NONE = -1 };
+enum { MAX_ENTRIES = 1 << 24, MAX_ROOTS = 26, WORKERS = 6, LONGEST = 32768, NONE = -1, RECENT = 18 };
 #define MAX_NAMES ((size_t)1 << 30)
 
-typedef struct { uint32_t parent, name; uint16_t length; uint8_t flags; } Entry;
+// There are a million and more, so they are packed: 24 bits are enough for MAX_ENTRIES.
+typedef struct { uint32_t flags : 8, parent : 24, name; } Entry;
+typedef struct { const char *at; int length; } Name;
 
 static Entry *entries;       // reserved for MAX_ENTRIES, backed by memory as it grows
-static char *names;
+static char *names;          // each with its length in front: one byte, or 255 and two more
+static uint32_t recent[1 << RECENT]; // where names were kept lately, by their hash: index.js and the like are kept once
 static uint32_t *folders;    // still to be listed
 static uint32_t count, gone, waiting, working;
 static size_t names_end, entries_backed, names_backed, folders_backed;
-static uint32_t *table, table_size, slots; // open addressing by parent and name; 0 is free, else number + 1
+static uint32_t *table, table_size, slots; // open addressing by parent and name; 0 is free, else number + 1; up to 3/4 full
 static wchar_t root_path[MAX_ROOTS][MAX_PATH];
 static int roots;
 static SRWLOCK lock = SRWLOCK_INIT;
@@ -30,10 +33,15 @@ static void back(void *base, size_t *backed, size_t need) {
     *backed = size;
 }
 
+static Name name_of(const Entry *e) {
+    const uint8_t *n = (const uint8_t *)names + e->name;
+    return *n < 255 ? (Name){ (const char *)n + 1, *n } : (Name){ (const char *)n + 3, n[1] | n[2] << 8 };
+}
+
 static uint32_t hash(uint32_t parent, const char *name, int length) {
     uint64_t h = parent * 0x9E3779B97F4A7C15ull;
     for (int i = 0; i < length; i++) h = (h ^ fold[(uint8_t)name[i]]) * 0x100000001B3ull;
-    return (uint32_t)(h ^ h >> 32);
+    return (uint32_t)((h ^ h >> 32) * 0x9E3779B97F4A7C15ull >> 32); // slot_of needs the last letters in the high bits
 }
 
 static bool same(const char *a, const char *b, int length) {
@@ -41,18 +49,20 @@ static bool same(const char *a, const char *b, int length) {
     return true;
 }
 
+static uint32_t slot_of(uint32_t h) { return (uint32_t)((uint64_t)h * table_size >> 32); }
+
 static void hang(uint32_t id) {
-    Entry *e = &entries[id];
-    uint32_t i = hash(e->parent, names + e->name, e->length) & (table_size - 1);
-    while (table[i]) i = (i + 1) & (table_size - 1);
+    Name n = name_of(&entries[id]);
+    uint32_t i = slot_of(hash(entries[id].parent, n.at, n.length));
+    while (table[i]) i = i + 1 < table_size ? i + 1 : 0;
     table[i] = id + 1;
     slots++;
 }
 
 // Call after the entry has its name: a larger table takes up every entry, this one included.
 static void place(uint32_t id) {
-    if (table && slots + 1 < table_size / 2) { hang(id); return; }
-    uint32_t size = !table ? 1 << 18 : count < table_size / 4 ? table_size : table_size * 2; // renames leave slots behind
+    if (table && slots + 1 < table_size / 4 * 3) { hang(id); return; }
+    uint32_t size = !table ? 1 << 18 : count < table_size / 2 ? table_size : table_size / 4 * 5; // renames leave slots behind
     free(table);
     table = calloc(size, sizeof *table);
     if (!table) ExitProcess(3);
@@ -64,10 +74,12 @@ static void place(uint32_t id) {
 // Also finds entries that are gone: a name that comes back takes its old place.
 static int64_t find_child(uint32_t parent, const char *name, int length) {
     int64_t dead = NONE;
-    for (uint32_t i = hash(parent, name, length) & (table_size - 1); table[i]; i = (i + 1) & (table_size - 1)) {
+    for (uint32_t i = slot_of(hash(parent, name, length)); table[i]; i = i + 1 < table_size ? i + 1 : 0) {
         uint32_t id = table[i] - 1;
         Entry *e = &entries[id];
-        if (e->parent != parent || e->length != length || !same(names + e->name, name, length)) continue;
+        if (e->parent != parent) continue;
+        Name n = name_of(e);
+        if (n.length != length || !same(n.at, name, length)) continue;
         if (!(e->flags & IS_GONE)) return id;
         dead = id;
     }
@@ -90,10 +102,20 @@ static bool skipped(uint32_t parent, const char *name, int length) {
 }
 
 static uint32_t keep_name(const char *name, int length) {
-    back(names, &names_backed, names_end + (size_t)length);
+    uint32_t h = 0;
+    for (int i = 0; i < length; i++) h = (h ^ (uint8_t)name[i]) * 0x9E3779B1u;
+    uint32_t *kept = &recent[h >> (32 - RECENT)];
+    if (*kept) {
+        Name n = name_of(&(Entry){ .name = *kept });
+        if (n.length == length && !memcmp(n.at, name, (size_t)length)) return *kept;
+    }
+    uint32_t start = (uint32_t)names_end;
+    back(names, &names_backed, names_end + (size_t)length + 3);
+    if (length < 255) names[names_end++] = (char)length;
+    else { names[names_end++] = (char)255; names[names_end++] = (char)length; names[names_end++] = (char)(length >> 8); }
     memcpy(names + names_end, name, (size_t)length);
     names_end += (size_t)length;
-    return (uint32_t)(names_end - (size_t)length);
+    return *kept = start;
 }
 
 static int64_t put(uint32_t parent, const char *name, int length, uint8_t flags) {
@@ -107,12 +129,19 @@ static int64_t put(uint32_t parent, const char *name, int length, uint8_t flags)
         entries[old].flags = flags;
         return old;
     }
-    if (count == MAX_ENTRIES || names_end + (size_t)length > MAX_NAMES) return NONE;
+    if (count == MAX_ENTRIES || names_end + (size_t)length + 3 > MAX_NAMES) return NONE;
     back(entries, &entries_backed, (count + 1) * sizeof *entries);
-    entries[count] = (Entry){ parent, keep_name(name, length), (uint16_t)length, flags };
+    entries[count] = (Entry){ flags, parent, keep_name(name, length) };
     count++;
     place(count - 1);
     return count - 1;
+}
+
+// What the stack of folders took is given back once all are listed.
+static void listed(void) {
+    if (waiting || working || !folders_backed) return;
+    VirtualFree(folders, folders_backed, MEM_DECOMMIT);
+    folders_backed = 0;
 }
 
 static void list_later(uint32_t id) {
@@ -137,10 +166,10 @@ static int path_of(uint32_t id, wchar_t *out, int cap) {
     }
     if (!n && out[at - 1] == L':') out[at++] = L'\\';
     while (n--) {
-        Entry *e = &entries[chain[n]];
+        Name e = name_of(&entries[chain[n]]);
         if (at + 2 > cap) return 0;
         out[at++] = L'\\';
-        int wide = MultiByteToWideChar(CP_UTF8, 0, names + e->name, e->length, out + at, cap - at - 1);
+        int wide = MultiByteToWideChar(CP_UTF8, 0, e.at, e.length, out + at, cap - at - 1);
         if (!wide) return 0;
         at += wide;
     }
@@ -207,13 +236,14 @@ static unsigned __stdcall worker(void *) {
         if (h != INVALID_HANDLE_VALUE) FindClose(h);
         AcquireSRWLockExclusive(&lock);
         working--;
+        listed();
     }
 }
 
 static void add_roots(void) {
     for (int i = 0; i < roots; i++) {
         back(entries, &entries_backed, (count + 1) * sizeof *entries);
-        entries[count] = (Entry){ (uint32_t)i, 0, 0, IS_FOLDER | IS_ROOT };
+        entries[count] = (Entry){ IS_FOLDER | IS_ROOT, (uint32_t)i, 0 };
         count++;
         place(count - 1);
         list_later((uint32_t)i);
@@ -225,7 +255,9 @@ static void start_over(void) {
     AcquireSRWLockExclusive(&lock);
     InterlockedIncrement(&again);
     count = gone = waiting = 0;
-    names_end = slots = 0;
+    names_end = 1; // a root has the empty name at 0
+    slots = 0;
+    memset(recent, 0, sizeof recent);
     memset(table, 0, table_size * sizeof *table);
     add_roots();
     ReleaseSRWLockExclusive(&lock);
@@ -290,7 +322,6 @@ static bool renamed(uint32_t root, char *from, char *to) {
         if (old != id) drop(old);
         entries[id].parent = (uint32_t)parent;
         entries[id].name = keep_name(last, length);
-        entries[id].length = (uint16_t)length;
         entries[id].flags = (entries[id].flags & IS_FOLDER) | (background((uint32_t)parent, last, length) ? IS_BACKGROUND : 0);
         place((uint32_t)id); // the place under the old name no longer fits and is passed over
     }
@@ -344,6 +375,8 @@ void index_start(const wchar_t *const *list) {
     names = VirtualAlloc(nullptr, MAX_NAMES, MEM_RESERVE, PAGE_READWRITE);
     if (!entries || !folders || !names) ExitProcess(3);
     for (; list[roots] && roots < MAX_ROOTS; roots++) lstrcpynW(root_path[roots], list[roots], MAX_PATH);
+    back(names, &names_backed, 1);
+    names_end = 1; // a root has the empty name at 0
     AcquireSRWLockExclusive(&lock);
     add_roots();
     ReleaseSRWLockExclusive(&lock);
@@ -405,21 +438,23 @@ int index_find(const char *words, uint32_t *out, int cap) {
     AcquireSRWLockShared(&lock);
     for (uint32_t id = (uint32_t)roots; id < count; id++) {
         Entry *e = &entries[id];
-        if (e->flags & IS_GONE || e->length < size[0]) continue;
-        const char *name = names + e->name;
+        if (e->flags & IS_GONE) continue;
+        Name found = name_of(e);
+        const char *name = found.at;
+        int length = found.length;
         bool start = false;
-        int at = match(name, e->length, word[0], size[0], &start);
+        int at = match(name, length, word[0], size[0], &start);
         if (at < 0) continue;
         int i = 1;
-        for (bool other = false; i < n && match(name, e->length, word[i], size[i], &other) >= 0;) i++;
+        for (bool other = false; i < n && match(name, length, word[i], size[i], &other) >= 0;) i++;
         if (i < n) continue;
         // 0 the whole name, with or without its ending; 1 begins the name; 2 begins a word; 3 inside
         uint32_t fit = start ? 2 : 3;
-        if (!at) fit = e->length == size[0] || (name[size[0]] == '.' && !memchr(name + size[0] + 1, '.', (size_t)(e->length - size[0] - 1))) ? 0 : 1;
-        uint32_t key = ((e->flags & IS_BACKGROUND ? 4 : 0) + fit) << 20 | (e->flags & IS_FOLDER ? 1 : 2) << 12 | e->length;
+        if (!at) fit = length == size[0] || (name[size[0]] == '.' && !memchr(name + size[0] + 1, '.', (size_t)(length - size[0] - 1))) ? 0 : 1;
+        uint32_t key = ((e->flags & IS_BACKGROUND ? 4 : 0) + fit) << 20 | (e->flags & IS_FOLDER ? 1 : 2) << 12 | (uint32_t)length;
         // A program called by its name, such as cmd, stands first wherever it is, except the 32-bit copies in Windows.
-        Entry *in = &entries[e->parent];
-        if (!fit && e->length == size[0] + 4 && same(name + size[0], ".exe", 4) && !is(names + in->name, in->length, "SysWOW64")) key = e->length;
+        Name in = name_of(&entries[e->parent]);
+        if (!fit && length == size[0] + 4 && same(name + size[0], ".exe", 4) && !is(in.at, in.length, "SysWOW64")) key = (uint32_t)length;
         if (kept == cap && key >= keys[kept - 1]) continue;
         uint32_t up = id;
         while (!(entries[up].flags & (IS_ROOT | IS_GONE))) up = entries[up].parent;

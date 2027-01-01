@@ -69,6 +69,16 @@ int wmain(int argc, wchar_t **argv) {
     file(L"One\\old report.txt");
     file(L"node_modules\\tool.exe");
     file(L"One\\tool.c");
+    wchar_t longest[121] = L"lengthy"; // 7 + 113 letters of three bytes each: more than one byte can count
+    for (int i = 7; i < 120; i++) longest[i] = L'\u3042';
+    wchar_t in_one[140], in_deep[140];
+    swprintf(in_one, 140, L"One\\%ls", longest);
+    swprintf(in_deep, 140, L"One\\%ls2", longest);
+    file(in_one);
+    file(in_deep);
+    CreateDirectoryW(at(L"One\\Twin"), nullptr);
+    file(L"One\\same.txt");
+    file(L"One\\Twin\\same.txt");
     const wchar_t *roots[] = { base, nullptr };
     index_start(roots);
     do Sleep(50); while (index_busy());
@@ -77,6 +87,11 @@ int wmain(int argc, wchar_t **argv) {
     expect("report", L"One\\old report.txt"); // not the one in node_modules, though it fits better
     expect("tool", L"node_modules\\tool.exe"); // a program called by its name
     expect("nothing like it", L"");
+    expect("lengthy", in_one);
+    expect("2 lengthy", in_deep);
+    expect("same", L"One\\same.txt");
+    DeleteFileW(at(L"One\\same.txt")); // the same name elsewhere stays
+    expect("same", L"One\\Twin\\same.txt");
     file(L"One\\fresh.md");
     expect("fresh", L"One\\fresh.md");
     MoveFileW(at(L"One\\fresh.md"), at(L"One\\stale.md"));
