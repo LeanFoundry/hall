@@ -4,8 +4,10 @@
 #include <dwmapi.h>
 #include <netfw.h>
 #include <powrprof.h>
+#include <roapi.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
+#include <winstring.h>
 #include <wtsapi32.h>
 
 #ifndef TUNE_CLASS
@@ -15,6 +17,7 @@
 #define KEPT L"SOFTWARE\\Hall\\Tuning" // in HKEY_LOCAL_MACHINE: only an administrator can change what is brought back
 #define USER_ROOT L""
 #define MACHINE_ROOT L""
+#define NETWORK HKEY_USERS, L"S-1-5-20\\" // the account of Windows' network services
 #define AI_SERVICES { "WSAIFabricSvc", 2 }, { "AarSvc", 3 } // and how Windows starts them
 #define END_IDLE true
 #endif
@@ -468,7 +471,7 @@ int32_t wb_tune_shield_set(int32_t which, bool on) {
 #define PAINT_RULES MACHINE_ROOT L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint"
 #define WIDGET_RULES MACHINE_ROOT L"SOFTWARE\\Policies\\Microsoft\\Dsh"
 #define OLD_WIDGET_RULE L"AllowNewsAndInterests" // for a Windows without the two below; newer ones let programs delete it, but not write it
-enum { AI, WIDGETS, SEARCH, EDGE };
+enum { AI, WIDGETS, SEARCH, EDGE, SHARING };
 #define MISSING 0xFFFFFFFF
 
 // `off`: the value that switches it off.
@@ -503,8 +506,43 @@ static bool allowed(int which) {
     return false;
 }
 
-// 0 Copilot and other AI, 1 widgets, 2 the search window, 3 Edge in the background. 1 on, also when only a part of it is; 0 off.
+// "Allow downloads from other devices" in Windows' settings. Its service is protected: not even an administrator can disable that.
+#define DOWNLOADS NETWORK L"Software\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings"
+
+// Only an administrator can read the value, so this asks Windows. -1: it does not answer.
+static int shared(void) {
+    // The headers of GCC do not have this interface. The first 6 places belong to every WinRT object.
+    static const GUID statics = { 0x5c817caf, 0xaed5, 0x5999, { 0xb4, 0xc9, 0x8c, 0x60, 0x89, 0x8b, 0xc4, 0xf3 } };
+    static const wchar_t class[] = L"Windows.ApplicationModel.Store.Preview.DeliveryOptimizationSettings";
+    typedef HRESULT (STDMETHODCALLTYPE *Get)(void *self, void *out);
+    enum { FIRST = 6, LAN = 2, GROUP = 3, INTERNET = 4 };
+    HSTRING name = nullptr;
+    void *factory = nullptr, *settings = nullptr;
+    int mode = -1;
+    WindowsCreateString(class, sizeof class / 2 - 1, &name);
+    if (SUCCEEDED(RoGetActivationFactory(name, &statics, &factory)) && SUCCEEDED(((Get)(*(void ***)factory)[FIRST])(factory, &settings)) && settings
+        && FAILED(((Get)(*(void ***)settings)[FIRST])(settings, &mode))) mode = -1;
+    if (settings) IUnknown_Release((IUnknown *)settings);
+    if (factory) IUnknown_Release((IUnknown *)factory);
+    WindowsDeleteString(name);
+    return mode < 0 ? -1 : mode == LAN || mode == GROUP || mode == INTERNET;
+}
+
+static int set_shared(bool on) {
+    DWORD now = number(DOWNLOADS, L"DownloadMode", MISSING), was = number(HKEY_LOCAL_MACHINE, KEPT, L"DownloadMode", MISSING);
+    if (!on) {
+        if (!now) return 0;
+        int code = answer(now == MISSING ? drop(KEPT, L"DownloadMode") : put(HKEY_LOCAL_MACHINE, KEPT, L"DownloadMode", now));
+        return code ? code : answer(put(DOWNLOADS, L"DownloadMode", 0));
+    }
+    LSTATUS got = was && was != MISSING ? put(DOWNLOADS, L"DownloadMode", was) : RegDeleteKeyValueW(DOWNLOADS, L"DownloadMode"); // without it Windows allows them
+    if (!got || got == ERROR_FILE_NOT_FOUND) got = drop(KEPT, L"DownloadMode");
+    return answer(got);
+}
+
+// 0 Copilot and other AI, 1 widgets, 2 the search window, 3 Edge in the background, 4 updates from other PCs. 1 on, also when only a part of it is; 0 off; -1 not on this PC.
 int32_t wb_tune_rule(int32_t which) {
+    if (which == SHARING) return shared();
     for (int i = 0; which == AI && i < AIS; i++) {
         int state = ai_service(i);
         if (state >= 0 && (state & 7) != SERVICE_DISABLED) return 1;
@@ -551,6 +589,7 @@ int32_t wb_tune_rule_set(int32_t which, bool on) {
     };
     wchar_t mark[16];
     if (!as_admin(nullptr)) return 1;
+    if (which == SHARING) return set_shared(on);
     swprintf(mark, 16, L"Rule%d", (int)which);
     bool noted = number(HKEY_LOCAL_MACHINE, KEPT, mark, 0);
     // First, so that there is a way back when a rule cannot be written.

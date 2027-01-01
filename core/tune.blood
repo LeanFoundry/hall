@@ -33,7 +33,7 @@ pub fn items() -> Vec<Item> {
     out.push(service(.Safe, "PcaSvc", 3, 0xE897, "Compatibility Assistant", "Notices when an old program has trouble"))
     out.push(service(.Safe, "TrkWks", 2, 0xE71B, "Link tracking", "Finds a shortcut's file after it was moved"))
     out.push(service(.Safe, "MapsBroker", 5, 0xE707, "Offline maps", "Lets apps read downloaded maps"))
-    out.push(service(.Safe, "DoSvc", 2, 0xE896, "Delivery Optimization", "Shares Windows updates with other PCs nearby"))
+    out.push(other(.Safe, .Rule, 4, 0xE896, "Delivery Optimization", "Shares Windows updates with other PCs nearby"))
     out.push(service(.Safe, "DusmSvc", 2, 0xE9D2, "Data usage", "Counts network use for each app"))
     out.push(other(.Safe, .Rule, 1, 0xE80A, "Widgets", "The board with news and weather"))
     out.push(other(.Safe, .Rule, 3, 0xE774, "Edge in the background", "Edge waits in memory to open faster"))

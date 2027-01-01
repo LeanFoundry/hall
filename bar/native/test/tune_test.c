@@ -4,6 +4,7 @@
 #define KEPT L"SOFTWARE\\HallTest\\Tuning"
 #define USER_ROOT L"Software\\HallTest\\"
 #define MACHINE_ROOT L"SOFTWARE\\HallTest\\"
+#define NETWORK HKEY_LOCAL_MACHINE, MACHINE_ROOT
 #define AI_SERVICES { "HallTestService", 3 }
 #define END_IDLE false // the real Edge and search window stay
 #include "../tune.c"
@@ -43,6 +44,19 @@ static void policies(void) {
     check(rule(EDGE_RULES, L"StartupBoostEnabled") == 99 && rule(KEPT, L"Rule3") == 99, "nothing stays behind");
     put(HKEY_LOCAL_MACHINE, WINDOWS_RULES L"Windows Search", L"DisableSearch", 1);
     check(wb_tune_rule(SEARCH) == 0 && !wb_tune_rule_set(SEARCH, true) && wb_tune_rule(SEARCH) == 1, "on although it was off before Hall");
+}
+
+static void sharing(void) {
+    DWORD own[] = { 3, 1 };
+    check(!set_shared(false) && number(DOWNLOADS, L"DownloadMode", 99) == 0, "no updates from other PCs");
+    check(!set_shared(true) && number(DOWNLOADS, L"DownloadMode", 99) == 99, "no value, as before");
+    for (int i = 0; i < 2; i++) {
+        put(DOWNLOADS, L"DownloadMode", own[i]);
+        check(!set_shared(false) && !set_shared(false) && number(DOWNLOADS, L"DownloadMode", 99) == 0, "off, and twice is no failure");
+        check(!set_shared(true) && number(DOWNLOADS, L"DownloadMode", 99) == own[i] && rule(KEPT, L"DownloadMode") == 99, "the value from before, and no note stays");
+    }
+    put(DOWNLOADS, L"DownloadMode", 0); // off in Windows' settings
+    check(!set_shared(true) && number(DOWNLOADS, L"DownloadMode", 99) == 99, "on without a note: Windows' usual way");
 }
 
 static void picture(void) {
@@ -158,7 +172,8 @@ int main(void) {
         RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\HallTest");
         services(all);
         page_file();
-    split();
+        split();
+        sharing();
         shields();
         policies();
         RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\HallTest");
@@ -180,6 +195,7 @@ int main(void) {
     } else printf("another account's session: effects left out\n");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTest");
     check(wb_tune_space(1) >= 0 && wb_tune_space(1) <= 1, "hibernation is read");
+    check(wb_tune_rule(SHARING) >= 0 && wb_tune_rule(SHARING) <= 1, "Windows tells whether updates come from other PCs");
     check(wb_tune_shield(1) >= -1 && wb_tune_shield(1) <= 1, "the firewall is read");
     check(wb_tune_plan(-1) >= -1 && wb_tune_plan(-1) <= 1, "the power plan is read");
     printf("%d checks, %d failed\n", checks, failed);

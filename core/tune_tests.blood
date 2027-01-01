@@ -18,6 +18,7 @@ test "the groups are in order, and every service has a name and a way to start" 
         before = group(i.level)
         if i.kind == .Service {
             assert i.name.len() > 0
+            assert i.name != "DoSvc" // Windows protects it: nobody can disable it
             assert i.number == 2 || i.number == 3 || i.number == 5
         }
     }

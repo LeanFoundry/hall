@@ -142,6 +142,8 @@ An open Edge or Copilot window stays open. **Desktop background** off gives a bl
 
 **Separate service processes** off puts Windows' services together in fewer `svchost` processes after a restart. In a VM with 4 GB that was 37 processes in place of 65, and 46 MB less. When one service then crashes, the others in its process stop too. A PC with less than 3.5 GB always groups them and has no such row.
 
+**Delivery Optimization** is "Allow downloads from other devices" in Windows' settings, and shows what is chosen there.
+
 Memory integrity changes after a restart. `%APPDATA%\Hall\tune.txt` keeps the window's place, and `HKLM\SOFTWARE\Hall\Tuning` how the services, the rules, the page file and the firewall were.
 
 ## Disk usage
