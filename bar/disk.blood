@@ -1,4 +1,4 @@
-/// winblood --disk [X:]: what takes the room on a drive, one folder at a time. native/disk.c reads the drive.
+/// hall --disk [X:]: what takes the room on a drive, one folder at a time. native/disk.c reads the drive.
 namespace bar
 
 @repr(C) @derive(Copy)

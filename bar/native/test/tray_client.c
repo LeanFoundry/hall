@@ -48,7 +48,7 @@ static void pump(DWORD ms) {
 }
 
 int main(int argc, char **argv) {
-    host = FindWindowW(L"WinBloodTestTray", nullptr);
+    host = FindWindowW(L"HallTestTray", nullptr);
     CHECK(host != nullptr);
     if (!host) return 1;
     RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = proc, .lpszClassName = L"TrayClient", .hInstance = GetModuleHandleW(nullptr) });

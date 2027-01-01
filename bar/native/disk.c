@@ -4,7 +4,7 @@
 #include <process.h>
 
 #ifndef DISK_CLASS
-#define DISK_CLASS L"WinBloodDisk"
+#define DISK_CLASS L"HallDisk"
 #endif
 
 enum { READERS = 6, LONGEST_PATH = 32768, BUFFER = 1 << 16, MAX_FOUND = BUFFER / 104 + 1, MOST_NODES = 1 << 25, READY = WM_APP + 1 };
@@ -369,7 +369,7 @@ bool wb_disk_start(const BarInfo *at, bool again) {
         if (LookupPrivilegeValueW(nullptr, L"SeBackupPrivilege", &p.Privileges[0].Luid)) AdjustTokenPrivileges(token, FALSE, &p, 0, nullptr, nullptr);
         CloseHandle(token);
     }
-    frame_make(&(Frame){ DISK_CLASS, L"WinBlood.Disk", SIID_DRIVEFIXED, 1100, 740, 460, 320, before, message, field_message }, at);
+    frame_make(&(Frame){ DISK_CLASS, L"Hall.Disk", SIID_DRIVEFIXED, 1100, 740, 460, 320, before, message, field_message }, at);
     return true;
 }
 

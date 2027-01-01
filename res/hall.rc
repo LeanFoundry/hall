@@ -1,4 +1,4 @@
-1 24 "winblood.manifest"
+1 24 "hall.manifest"
 
 1 VERSIONINFO
 FILEVERSION 0,1,0,0
@@ -8,8 +8,8 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "WinBlood"
-            VALUE "ProductName", "WinBlood"
+            VALUE "FileDescription", "Hall"
+            VALUE "ProductName", "Hall"
             VALUE "FileVersion", "0.1.0"
             VALUE "ProductVersion", "0.1.0"
             VALUE "LegalCopyright", "Copyright 2027 Fajar Nugraha. Apache License 2.0."

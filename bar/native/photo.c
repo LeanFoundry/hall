@@ -7,7 +7,7 @@
 #include <wincodec.h>
 
 #ifndef PHOTO_CLASS
-#define PHOTO_CLASS L"WinBloodPhoto"
+#define PHOTO_CLASS L"HallPhoto"
 #endif
 
 enum { READY = WM_APP + 1, FRAME_TIMER = 1, LONGEST_PATH = 32768, LEVELS = 16, MOST_MOVING = 1 << 26 };
@@ -725,7 +725,7 @@ static void rest(void) { if (shown) part_only(shown, shown_zoom); }
 void wb_photo_start(const BarInfo *at) {
     buffers();
     at_rest = rest;
-    frame_make(&(Frame){ PHOTO_CLASS, L"WinBlood.Photo", SIID_IMAGEFILES, 1280, 800, 420, 320, before, message, field_message }, at);
+    frame_make(&(Frame){ PHOTO_CLASS, L"Hall.Photo", SIID_IMAGEFILES, 1280, 800, 420, 320, before, message, field_message }, at);
     DragAcceptFiles(window, TRUE);
     CloseHandle((HANDLE)_beginthreadex(nullptr, 0, reader, nullptr, 0, nullptr));
 }

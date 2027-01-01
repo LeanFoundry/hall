@@ -12,7 +12,7 @@
 #include <windowsx.h>
 
 #ifndef FILES_CLASS
-#define FILES_CLASS L"WinBloodFiles"
+#define FILES_CLASS L"HallFiles"
 #endif
 
 enum { ADDRESS, FILTER_FIELD, FILTER_TIMER = 1 };
@@ -197,7 +197,7 @@ static View *new_view(int id) {
     IUnknown_SetSite((IUnknown *)v->browser, (IUnknown *)&v->site);
     IExplorerBrowser_SetOptions(v->browser, EBO_NOBORDER | EBO_NOTRAVELLOG | EBO_ALWAYSNAVIGATE);
     if (FAILED(IExplorerBrowser_Initialize(v->browser, window, &list, &look))) { IExplorerBrowser_Release(v->browser); return nullptr; }
-    IExplorerBrowser_SetPropertyBag(v->browser, L"WinBloodFiles"); // remembers each folder's view and columns
+    IExplorerBrowser_SetPropertyBag(v->browser, L"HallFiles"); // remembers each folder's view and columns
     IExplorerBrowser_Advise(v->browser, &v->events, &v->cookie);
     v->next = views;
     views = v;
@@ -548,7 +548,7 @@ static bool message(UINT m, WPARAM wp, LPARAM lp) {
 void wb_files_start(const BarInfo *at) {
     entered = text_room(32768);
     dark_menus();
-    frame_make(&(Frame){ FILES_CLASS, L"WinBlood.Files", SIID_FOLDER, 1000, 640, 480, 260, before, message, field_message }, at);
+    frame_make(&(Frame){ FILES_CLASS, L"Hall.Files", SIID_FOLDER, 1000, 640, 480, 260, before, message, field_message }, at);
     SendMessageW(fields[ADDRESS], EM_SETLIMITTEXT, 32000, 0);
     SendMessageW(fields[FILTER_FIELD], EM_SETCUEBANNER, TRUE, (LPARAM)L"Filter");
 }

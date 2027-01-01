@@ -8,7 +8,7 @@
 #include <shlobj.h>
 
 #ifndef SEARCH_CLASS
-#define SEARCH_CLASS L"WinBloodSearch" // the dry build has its own, so that it never meets the one in use
+#define SEARCH_CLASS L"HallSearch" // the dry build has its own, so that it never meets the one in use
 #endif
 
 enum { HOTKEY = 1, SHOW = WM_APP + 1, APPS = WM_APP + 2, MAX_APPS = 2048 };
@@ -190,7 +190,7 @@ bool wb_search_start(int32_t icons) {
     icon_size = icons * (int)GetDpiForSystem() / 96;
     HINSTANCE self = GetModuleHandleW(nullptr);
     RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = search_proc, .hInstance = self, .hCursor = LoadCursorW(nullptr, IDC_ARROW), .lpszClassName = SEARCH_CLASS });
-    HWND h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, SEARCH_CLASS, L"WinBlood search", WS_POPUP | WS_CLIPCHILDREN,
+    HWND h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, SEARCH_CLASS, L"Hall search", WS_POPUP | WS_CLIPCHILDREN,
         0, 0, 0, 0, nullptr, nullptr, self, nullptr);
     surfaces[PANEL].hwnd = h;
     int round = DWMWCP_ROUND;

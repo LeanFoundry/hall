@@ -111,7 +111,7 @@ LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 // The settings window sends it to the bars.
 UINT settings_message(void) {
     static UINT m;
-    return m ? m : (m = RegisterWindowMessageW(L"WinBloodSettingsChanged"));
+    return m ? m : (m = RegisterWindowMessageW(L"HallSettingsChanged"));
 }
 
 static LRESULT CALLBACK listener_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -124,11 +124,11 @@ static LRESULT CALLBACK listener_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 }
 
 static HWND popup(const wchar_t *class) {
-    return CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, class, L"WinBlood", WS_POPUP,
+    return CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, class, L"Hall", WS_POPUP,
         0, 0, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 }
 
-// Windows keeps what a window shows, so WinBlood's own copy is needed only while it is drawn.
+// Windows keeps what a window shows, so Hall's own copy is needed only while it is drawn.
 static void let_go(Surface *s) {
     if (!s->dc) return;
     DeleteDC(s->dc);
@@ -180,7 +180,7 @@ int32_t wb_bars(int32_t height) {
             if (s->hwnd) ShowWindow(s->hwnd, SW_HIDE);
             continue;
         }
-        if (!s->hwnd) s->hwnd = popup(L"WinBloodBar");
+        if (!s->hwnd) s->hwnd = popup(L"HallBar");
         RECT r = bars[i].rect;
         resize(s, r.right - r.left, r.bottom - r.top);
         SetWindowPos(s->hwnd, HWND_TOPMOST, r.left, r.top, s->width, s->height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -241,14 +241,14 @@ void wb_start(bool for_real, int32_t state) {
     dark_menus();
     HINSTANCE self = GetModuleHandleW(nullptr);
     HCURSOR arrow = LoadCursorW(nullptr, IDC_ARROW);
-    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = bar_proc, .hInstance = self, .hCursor = arrow, .lpszClassName = L"WinBloodBar" });
-    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = bar_proc, .hInstance = self, .hCursor = arrow, .lpszClassName = L"WinBloodPanel" });
-    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = listener_proc, .hInstance = self, .lpszClassName = L"WinBloodListener" });
-    surfaces[PANEL].hwnd = popup(L"WinBloodPanel");
+    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = bar_proc, .hInstance = self, .hCursor = arrow, .lpszClassName = L"HallBar" });
+    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = bar_proc, .hInstance = self, .hCursor = arrow, .lpszClassName = L"HallPanel" });
+    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = listener_proc, .hInstance = self, .lpszClassName = L"HallListener" });
+    surfaces[PANEL].hwnd = popup(L"HallPanel");
     int round = DWMWCP_ROUND;
     DwmSetWindowAttribute(surfaces[PANEL].hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round, sizeof round);
     taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
-    windows_start(popup(L"WinBloodListener"));
+    windows_start(popup(L"HallListener"));
     if (live) { hide_explorer_taskbar(); tray_start(); start_entries(); }
 }
 
@@ -571,12 +571,12 @@ int32_t wb_menu(int32_t x, int32_t y, const uint8_t *text, size_t len) {
 void wb_say(const uint8_t *text, size_t len) {
     wchar_t t[1024];
     widen(text, len, t, 1024);
-    MessageBoxW(nullptr, t, L"WinBlood", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    MessageBoxW(nullptr, t, L"Hall", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 }
 
 // Closes a bar started earlier, the same way as Quit in its menu.
 bool wb_close_running(void) {
-    HWND h = FindWindowW(L"WinBloodBar", nullptr);
+    HWND h = FindWindowW(L"HallBar", nullptr);
     return h && PostMessageW(h, WM_CLOSE, 0, 0);
 }
 

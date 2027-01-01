@@ -49,7 +49,7 @@ extern bool windows_dirty, tray_dirty;
 
 extern void (*at_rest)(void); // called when the window has not been drawn for a while
 
-// A large buffer is made when it is first needed: each part of WinBlood is a process of its own and uses few of them.
+// A large buffer is made when it is first needed: each part of Hall is a process of its own and uses few of them.
 static inline wchar_t *text_room(size_t chars) {
     wchar_t *t = calloc(chars, sizeof *t);
     if (!t) ExitProcess(3);

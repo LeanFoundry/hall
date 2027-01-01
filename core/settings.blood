@@ -4,7 +4,7 @@ namespace core.settings
 /// A program that has, or once had, an icon in the tray. `exe` is its file name, which the bar's choice goes by.
 pub struct Program { pub exe: str, pub path: str, pub running: bool }
 
-/// `%APPDATA%\WinBlood\tray.txt`, written by the bar: `1|name|path`, with 0 for a program that is not running.
+/// `%APPDATA%\Hall\tray.txt`, written by the bar: `1|name|path`, with 0 for a program that is not running.
 pub fn parse(text: str) -> Vec<Program> {
     let out: Vec<Program> = []
     for raw in text.split("\n") {

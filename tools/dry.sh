@@ -6,14 +6,14 @@ n=bar/native
 flags="-std=c23 -O2 -Wall -Wextra -Wno-missing-field-initializers"
 rm -f build/dry.o build/dry_*.o build/*_test.exe # so that a failed step cannot pass with an old file
 gcc $flags -DTrackMouseEvent=dry_track -c $n/host.c -o build/dry_host.o &
-gcc $flags -DSendNotifyMessageW=dry_broadcast '-DHOST_CLASS=L"WinBloodTestTray"' -c $n/tray.c -o build/dry_tray.o &
-gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus -DRegisterHotKey=dry_hotkey '-DSEARCH_CLASS=L"WinBloodTestSearch"' -c $n/search.c -o build/dry_search.o &
+gcc $flags -DSendNotifyMessageW=dry_broadcast '-DHOST_CLASS=L"HallTestTray"' -c $n/tray.c -o build/dry_tray.o &
+gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus -DRegisterHotKey=dry_hotkey '-DSEARCH_CLASS=L"HallTestSearch"' -c $n/search.c -o build/dry_search.o &
 gcc $flags -DSetForegroundWindow=dry_front -DGetForegroundWindow=dry_foreground -DSetFocus=dry_focus -DShowWindow=dry_show -c $n/frame.c -o build/dry_frame.o &
-gcc $flags -DSetForegroundWindow=dry_front -DGetForegroundWindow=dry_foreground -DSetFocus=dry_focus -DShowWindow=dry_show '-DFILES_CLASS=L"WinBloodTestFiles"' -c $n/files.c -o build/dry_files.o &
-gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DTASKS_CLASS=L"WinBloodTestTasks"' -c $n/tasks.c -o build/dry_tasks.o &
-gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DDISK_CLASS=L"WinBloodTestDisk"' -c $n/disk.c -o build/dry_disk.o &
-gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DPHOTO_CLASS=L"WinBloodTestPhoto"' -c $n/photo.c -o build/dry_photo.o &
-gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DSETTINGS_CLASS=L"WinBloodTestSettings"' -c $n/settings.c -o build/dry_settings.o &
+gcc $flags -DSetForegroundWindow=dry_front -DGetForegroundWindow=dry_foreground -DSetFocus=dry_focus -DShowWindow=dry_show '-DFILES_CLASS=L"HallTestFiles"' -c $n/files.c -o build/dry_files.o &
+gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DTASKS_CLASS=L"HallTestTasks"' -c $n/tasks.c -o build/dry_tasks.o &
+gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DDISK_CLASS=L"HallTestDisk"' -c $n/disk.c -o build/dry_disk.o &
+gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DPHOTO_CLASS=L"HallTestPhoto"' -c $n/photo.c -o build/dry_photo.o &
+gcc $flags -DSetForegroundWindow=dry_front -DSetFocus=dry_focus '-DSETTINGS_CLASS=L"HallTestSettings"' -c $n/settings.c -o build/dry_settings.o &
 gcc $flags -c $n/test/dry.c -o build/dry.o &
 wait
 wrap=

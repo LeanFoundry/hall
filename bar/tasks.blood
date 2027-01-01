@@ -1,4 +1,4 @@
-/// winblood --tasks: Task Manager. native/tasks.c reads the PC once a second; here the readings become lists, graphs and menus.
+/// hall --tasks: Task Manager. native/tasks.c reads the PC once a second; here the readings become lists, graphs and menus.
 namespace bar
 
 @repr(C) @derive(Copy)

@@ -3,7 +3,7 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 . "$here/tools/blood.sh"
-work=$HOME/.winblood/work
+work=$HOME/.hall/work
 rm -rf "$work/src"
 mkdir -p "$work/src"
 cp -r "$here/workspace.blood" "$here/core" "$here/bar" "$work/src/"

@@ -1,7 +1,7 @@
 // Task Manager's readings and actions, on a process started here and a registry key of its own.
 #include "../host.h"
-#define RUN L"Software\\WinBloodTest\\Run"
-#define APPROVED L"Software\\WinBloodTest\\Approved\\"
+#define RUN L"Software\\HallTest\\Run"
+#define APPROVED L"Software\\HallTest\\Approved\\"
 #include "../tasks.c"
 
 // What tasks.c uses from the other files.
@@ -85,13 +85,13 @@ int main(int argc, char **) {
     check(!wb_tasks_act(pid, started, 0) && WaitForSingleObject(child.hProcess, 2000) == WAIT_OBJECT_0, "end");
     check(wb_tasks_act(pid, started, 0) == 2, "ending it twice fails");
 
-    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\WinBloodTest");
-    RegSetKeyValueW(HKEY_CURRENT_USER, RUN, L"Winblood test", REG_SZ, L"x.exe", 12);
-    int i = startup_called("Winblood test\t1\t0\tx.exe");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTest");
+    RegSetKeyValueW(HKEY_CURRENT_USER, RUN, L"Hall test", REG_SZ, L"x.exe", 12);
+    int i = startup_called("Hall test\t1\t0\tx.exe");
     check(i >= 0, "a startup app without a state is on");
-    check(i >= 0 && !wb_tasks_startup_set(i, false) && startup_called("Winblood test\t0") >= 0, "switched off");
-    check(i >= 0 && !wb_tasks_startup_set(i, true) && startup_called("Winblood test\t1") >= 0, "switched on");
-    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\WinBloodTest");
+    check(i >= 0 && !wb_tasks_startup_set(i, false) && startup_called("Hall test\t0") >= 0, "switched off");
+    check(i >= 0 && !wb_tasks_startup_set(i, true) && startup_called("Hall test\t1") >= 0, "switched on");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTest");
 
     int n = wb_tasks_services(), running = 0;
     for (int k = 0; k < n; k++) running += listed[k].ServiceStatusProcess.dwCurrentState == SERVICE_RUNNING;

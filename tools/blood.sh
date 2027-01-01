@@ -2,7 +2,7 @@
 VERSION=0.0.29
 SUM=9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083
 if [ -z "${BLOOD:-}" ]; then
-    home=$HOME/.winblood/blood-$VERSION
+    home=$HOME/.hall/blood-$VERSION
     BLOOD=$home/blood
     if [ ! -x "$BLOOD" ]; then
         name=blood-$VERSION-linux-x86_64.tar.gz

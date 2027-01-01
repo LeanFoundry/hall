@@ -2,12 +2,12 @@
 #include "host.h"
 
 #ifndef SETTINGS_CLASS
-#define SETTINGS_CLASS L"WinBloodSettings"
+#define SETTINGS_CLASS L"HallSettings"
 #endif
 
 // Every bar, the preview too.
 void wb_settings_changed(void) {
-    for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"WinBloodListener", nullptr));) PostMessageW(h, settings_message(), 0, 0);
+    for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"HallListener", nullptr));) PostMessageW(h, settings_message(), 0, 0);
 }
 
 // What a program calls itself.
@@ -38,7 +38,7 @@ bool wb_settings_start(const BarInfo *at) {
         SetForegroundWindow(open);
         return false;
     }
-    frame_make(&(Frame){ SETTINGS_CLASS, L"WinBlood.Settings", SIID_SETTINGS, 860, 540, 400, 320, before, message, field_message }, at);
+    frame_make(&(Frame){ SETTINGS_CLASS, L"Hall.Settings", SIID_SETTINGS, 860, 540, 400, 320, before, message, field_message }, at);
     return true;
 }
 

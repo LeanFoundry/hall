@@ -17,7 +17,7 @@
 #include <stdatomic.h>
 
 #ifndef TASKS_CLASS
-#define TASKS_CLASS L"WinBloodTasks"
+#define TASKS_CLASS L"HallTasks"
 #endif
 
 enum { MAX_DEVICES = 16, MAX_CORES = 256, READY = WM_APP + 1 };
@@ -822,7 +822,7 @@ bool wb_tasks_start(const BarInfo *at, bool again) {
     }
     CloseHandle(CreateThread(nullptr, 0, read_always, nullptr, 0, nullptr)); // reads while the window is made
     dark_menus();
-    frame_make(&(Frame){ TASKS_CLASS, L"WinBlood.Tasks", SIID_APPLICATION, 1000, 740, 460, 320, before, message, field_message }, at);
+    frame_make(&(Frame){ TASKS_CLASS, L"Hall.Tasks", SIID_APPLICATION, 1000, 740, 460, 320, before, message, field_message }, at);
     SendMessageW(fields[0], EM_SETCUEBANNER, TRUE, (LPARAM)L"Filter");
     if (atomic_load(&waiting)) PostMessageW(window, READY, 0, 0);
     return true;

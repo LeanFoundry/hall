@@ -1,4 +1,4 @@
-/// `%APPDATA%\WinBlood\bar.txt`: one `name=value` per line. Unknown lines are ignored.
+/// `%APPDATA%\Hall\bar.txt`: one `name=value` per line. Unknown lines are ignored.
 namespace core.config
 
 pub struct Pin { pub key: str, pub exe: str, pub name: str }

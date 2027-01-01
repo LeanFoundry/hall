@@ -137,8 +137,8 @@ void describe(const wchar_t *exe, wchar_t *out, int cap) {
 // A program that is installed as a package has a '!' in its id and is started by that id.
 static bool packaged(const wchar_t *key) { return wcschr(key, L'!') != nullptr; }
 
-// WinBlood's own windows: "WinBlood.Files" is started with --files. The Start menu knows their names and icons.
-static bool own(const wchar_t *key) { return !wcsncmp(key, L"WinBlood.", 9); }
+// Hall's own windows: "Hall.Files" is started with --files. The Start menu knows their names and icons.
+static bool own(const wchar_t *key) { return !wcsncmp(key, L"Hall.", 5); }
 
 static void name(Window *w) {
     if (w->named) return;
@@ -302,7 +302,7 @@ void wb_launch(const uint8_t *key, size_t key_len, const uint8_t *exe, size_t ex
     }
     if (own(k)) {
         wchar_t self[MAX_PATH], mode[40];
-        swprintf(mode, 40, L"--%ls", k + 9);
+        swprintf(mode, 40, L"--%ls", k + 5);
         CharLowerW(mode);
         GetModuleFileNameW(nullptr, self, MAX_PATH);
         ShellExecuteW(nullptr, nullptr, self, mode, nullptr, SW_SHOWNORMAL);

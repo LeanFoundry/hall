@@ -45,12 +45,12 @@ int main(void) {
     }
     // The bar starts one more window by the id it reads from an open one.
     uint8_t id[64];
-    frame_make(&(Frame){ L"WinBloodTest", L"WinBlood.Files", SIID_FOLDER, 200, 100, 100, 100, before, message, field_message }, &(BarInfo){});
+    frame_make(&(Frame){ L"HallTest", L"Hall.Files", SIID_FOLDER, 200, 100, 100, 100, before, message, field_message }, &(BarInfo){});
     SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     wb_windows();
     size_t n = wb_window_text((int64_t)(intptr_t)window, 1, id, sizeof id);
     checks++;
-    if (n != 14 || memcmp(id, "WinBlood.Files", 14)) { failed++; printf("FAILED id of a window: %.*s\n", (int)n, id); }
+    if (n != 10 || memcmp(id, "Hall.Files", 10)) { failed++; printf("FAILED id of a window: %.*s\n", (int)n, id); }
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

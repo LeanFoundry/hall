@@ -1,4 +1,4 @@
-/// winblood --search: one window for apps, files, folders and sums. Alt+Space opens and closes it.
+/// hall --search: one window for apps, files, folders and sums. Alt+Space opens and closes it.
 namespace bar
 
 const ROWS: u64 = 8

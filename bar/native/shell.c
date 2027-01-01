@@ -143,9 +143,9 @@ bool wb_autostart(int32_t want) {
         wchar_t self[MAX_PATH], line[MAX_PATH + 16];
         GetModuleFileNameW(nullptr, self, MAX_PATH);
         swprintf(line, MAX_PATH + 16, L"\"%ls\" --live", self);
-        RegSetKeyValueW(HKEY_CURRENT_USER, key, L"WinBlood", REG_SZ, line, (DWORD)(wcslen(line) + 1) * 2);
-    } else if (want == 0) RegDeleteKeyValueW(HKEY_CURRENT_USER, key, L"WinBlood");
-    return RegGetValueW(HKEY_CURRENT_USER, key, L"WinBlood", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+        RegSetKeyValueW(HKEY_CURRENT_USER, key, L"Hall", REG_SZ, line, (DWORD)(wcslen(line) + 1) * 2);
+    } else if (want == 0) RegDeleteKeyValueW(HKEY_CURRENT_USER, key, L"Hall");
+    return RegGetValueW(HKEY_CURRENT_USER, key, L"Hall", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
 }
 
 // Presses the Windows key, with `key` unless it is 0: Start, quick settings (A) and notifications (N) are Windows' own.

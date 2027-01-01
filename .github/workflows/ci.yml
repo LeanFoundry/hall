@@ -19,9 +19,9 @@ jobs:
       - run: sh tools/emit.sh
       - name: Collect the licenses of what goes into the program
         run: |
-          cp ~/.winblood/blood-*/LICENSE licenses/Blood.txt
-          cp ~/.winblood/blood-*/THIRD-PARTY-NOTICES.md licenses/Blood-third-party.md
-          cp ~/.winblood/blood-*/UNICODE-LICENSE.txt licenses/Unicode.txt
+          cp ~/.hall/blood-*/LICENSE licenses/Blood.txt
+          cp ~/.hall/blood-*/THIRD-PARTY-NOTICES.md licenses/Blood-third-party.md
+          cp ~/.hall/blood-*/UNICODE-LICENSE.txt licenses/Unicode.txt
           curl -fsSL -o licenses/MinGW-w64-runtime.txt https://raw.githubusercontent.com/mingw-w64/mingw-w64/v13.0.0/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -52,21 +52,21 @@ jobs:
       - name: Test
         # On C:, because the work drive cannot compress files the way Windows does its own.
         run: |
-          mkdir -p /c/winblood/build /c/winblood/index
-          cd /c/winblood
+          mkdir -p /c/hall/build /c/hall/index
+          cd /c/hall
           failed=0
           for t in disk host photo setup tasks; do
               echo "$t"
               timeout 120 "$GITHUB_WORKSPACE/build/${t}_test.exe" || failed=1
           done
           echo index
-          timeout 120 "$GITHUB_WORKSPACE/build/index_test.exe" 'C:\winblood\index' || failed=1
+          timeout 120 "$GITHUB_WORKSPACE/build/index_test.exe" 'C:\hall\index' || failed=1
           exit $failed
       - name: Pack
         run: |
-          name=winblood-${GITHUB_REF_NAME##*/}-windows-x64
+          name=hall-${GITHUB_REF_NAME##*/}-windows-x64
           mkdir -p "dist/$name"
-          cp -r build/winblood.exe LICENSE NOTICE README.md docs licenses "dist/$name/"
+          cp -r build/hall.exe LICENSE NOTICE README.md docs licenses "dist/$name/"
           cd dist
           7z a -bso0 "$name.zip" "$name"
           rm -r "$name"
@@ -89,4 +89,4 @@ jobs:
           path: dist
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --verify-tag --title "WinBlood $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --verify-tag --title "Hall $GITHUB_REF_NAME" --generate-notes

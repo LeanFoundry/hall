@@ -1,4 +1,4 @@
-/// winblood --photo [FILE]: shows a picture and the others of its folder. native/photo.c reads and draws them.
+/// hall --photo [FILE]: shows a picture and the others of its folder. native/photo.c reads and draws them.
 namespace bar
 
 const SLIDE_MS: i64 = 5000

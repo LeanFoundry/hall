@@ -1,4 +1,4 @@
-/// winblood --settings: which icons and items the bar shows, its height, and what WinBlood does for Windows.
+/// hall --settings: which icons and items the bar shows, its height, and what Hall does for Windows.
 /// It changes `bar.txt` and tells the bar, which reads it again; what the bar's own menu changes shows up here within a second.
 namespace bar
 
@@ -197,7 +197,7 @@ fn place_options(mut s: Options) needs { Host } {
     if core.settings.find(s.plan.boxes, .Minimize) is .Some(small) {
         if core.settings.find(s.plan.boxes, .Maximize) is .Some(big) { Host.frame_caption(0, small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32()) }
     }
-    Host.frame_title(std.bytes.of_str("WinBlood Settings"), s.theme.light != 0)
+    Host.frame_title(std.bytes.of_str("Hall Settings"), s.theme.light != 0)
     draw_options(s)
 }
 
@@ -237,7 +237,7 @@ fn draw_options(s: Options) needs { Host } {
             }
             .Folders => {
                 symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE8B7)
-                option_row(s, c, b, "Open folders with WinBlood", "", s.folders)
+                option_row(s, c, b, "Open folders with Hall", "", s.folders)
             }
             .Program(i) => {
                 let p = s.programs[i]
@@ -297,7 +297,7 @@ fn draw_options_top(s: Options, c: Colors) needs { Host } {
         }
     }
     fill(PANEL, 0, 0, s.width, dp(s, core.settings.TOP), 0, c.back)
-    label(PANEL, dp(s, 20), 0, dp(s, 200), dp(s, core.settings.TOP), dp(s, 12), 0, c.text, "WinBlood Settings")
+    label(PANEL, dp(s, 20), 0, dp(s, 200), dp(s, core.settings.TOP), dp(s, 12), 0, c.text, "Hall Settings")
     for b in s.plan.boxes {
         let hot = s.hover == .Some(b.part)
         match b.part {

@@ -1,4 +1,4 @@
-// What makes Windows use WinBlood's own windows: the program that opens folders, and the entries in the Start menu.
+// What makes Windows use Hall's own windows: the program that opens folders, and the entries in the Start menu.
 // Everything is written for this user only, so Windows asks for no approval, and taking it back leaves Windows as it was.
 #include "host.h"
 #include <objbase.h>
@@ -64,32 +64,32 @@ static void photo_types(void) {
     DWORD size = sizeof now;
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     swprintf(line, MAX_PATH + 32, L"\"%ls\" --photo \"%%1\"", self);
-    swprintf(key, 300, L"%lsWinBlood.Photo\\shell\\open\\command", CLASSES);
+    swprintf(key, 300, L"%lsHall.Photo\\shell\\open\\command", CLASSES);
     RegGetValueW(HKEY_CURRENT_USER, key, nullptr, RRF_RT_REG_SZ, nullptr, now, &size);
     if (!wcscmp(now, line)) return;
-    set(L"WinBlood.Photo", nullptr, L"Picture");
-    set(L"WinBlood.Photo", L"AppUserModelID", L"WinBlood.Photo");
-    set(L"WinBlood.Photo\\DefaultIcon", nullptr, L"%SystemRoot%\\System32\\imageres.dll,-72");
-    set(L"WinBlood.Photo\\Application", L"ApplicationName", L"WinBlood Photos");
-    set(L"WinBlood.Photo\\Application", L"ApplicationIcon", L"%SystemRoot%\\System32\\imageres.dll,-72");
-    set(L"WinBlood.Photo\\shell\\open\\command", nullptr, line);
+    set(L"Hall.Photo", nullptr, L"Picture");
+    set(L"Hall.Photo", L"AppUserModelID", L"Hall.Photo");
+    set(L"Hall.Photo\\DefaultIcon", nullptr, L"%SystemRoot%\\System32\\imageres.dll,-72");
+    set(L"Hall.Photo\\Application", L"ApplicationName", L"Hall Photos");
+    set(L"Hall.Photo\\Application", L"ApplicationIcon", L"%SystemRoot%\\System32\\imageres.dll,-72");
+    set(L"Hall.Photo\\shell\\open\\command", nullptr, line);
     for (int i = 0; photo_kinds[i]; i++) {
         swprintf(key, 300, L"%ls\\OpenWithProgids", photo_kinds[i]);
-        set(key, L"WinBlood.Photo", L"");
+        set(key, L"Hall.Photo", L"");
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
 // The Start menu entries of Task Manager, Disk usage and the photo viewer, which also give their buttons on the bar a name and an icon.
 void start_entries(void) {
-    shortcut(L"WinBlood Task Manager", L"--tasks", L"WinBlood.Tasks", L"%SystemRoot%\\System32\\taskmgr.exe", 0, true);
-    shortcut(L"WinBlood Disk Usage", L"--disk", L"WinBlood.Disk", L"%SystemRoot%\\System32\\imageres.dll", -36, true);
-    shortcut(L"WinBlood Photos", L"--photo", L"WinBlood.Photo", L"%SystemRoot%\\System32\\imageres.dll", -72, true);
-    shortcut(L"WinBlood Settings", L"--settings", L"WinBlood.Settings", L"%SystemRoot%\\System32\\shell32.dll", -16826, true);
+    shortcut(L"Hall Task Manager", L"--tasks", L"Hall.Tasks", L"%SystemRoot%\\System32\\taskmgr.exe", 0, true);
+    shortcut(L"Hall Disk Usage", L"--disk", L"Hall.Disk", L"%SystemRoot%\\System32\\imageres.dll", -36, true);
+    shortcut(L"Hall Photos", L"--photo", L"Hall.Photo", L"%SystemRoot%\\System32\\imageres.dll", -72, true);
+    shortcut(L"Hall Settings", L"--settings", L"Hall.Settings", L"%SystemRoot%\\System32\\shell32.dll", -16826, true);
     photo_types();
 }
 
-// 1 opens folders with WinBlood, 0 gives them back to Explorer, -1 only asks. True: WinBlood opens them.
+// 1 opens folders with Hall, 0 gives them back to Explorer, -1 only asks. True: Hall opens them.
 bool wb_folders(int32_t want) {
     wchar_t key[300], line[MAX_PATH + 32], self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -108,7 +108,7 @@ bool wb_folders(int32_t want) {
         }
     }
     if (want >= 0) {
-        shortcut(L"WinBlood Files", L"--files", L"WinBlood.Files", L"%SystemRoot%\\System32\\imageres.dll", -3, want);
+        shortcut(L"Hall Files", L"--files", L"Hall.Files", L"%SystemRoot%\\System32\\imageres.dll", -3, want);
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     }
     return ours(0) && ours(1) && ours(2);

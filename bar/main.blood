@@ -1,15 +1,15 @@
 /// Start-up, the event loop, and what each click does.
 ///
-/// winblood          a preview above the taskbar in use: changes nothing else
-/// winblood --live   the guard: runs the bar in place of the Windows taskbar and puts that back at the end
-/// winblood --bar N  the bar itself, started by the guard; N is the taskbar state to restore
-/// winblood --search the search window, started by the bar; with "show" it opens at once
-/// winblood --files [folder]  the file manager
-/// winblood --tasks Task Manager
-/// winblood --disk [X:]  what takes the room on a drive
-/// winblood --photo [FILE]  a picture and the others of its folder
-/// winblood --settings  what the bar shows, its height, and more
-/// winblood --quit   closes the running bar
+/// hall          a preview above the taskbar in use: changes nothing else
+/// hall --live   the guard: runs the bar in place of the Windows taskbar and puts that back at the end
+/// hall --bar N  the bar itself, started by the guard; N is the taskbar state to restore
+/// hall --search the search window, started by the bar; with "show" it opens at once
+/// hall --files [folder]  the file manager
+/// hall --tasks Task Manager
+/// hall --disk [X:]  what takes the room on a drive
+/// hall --photo [FILE]  a picture and the others of its folder
+/// hall --settings  what the bar shows, its height, and more
+/// hall --quit   closes the running bar
 namespace bar
 
 const HOVER_MS: i64 = 450
@@ -36,7 +36,7 @@ pub fn main() -> u8 {
         } else if mode == "--settings" {
             settings()
         } else if mode == "--quit" {
-            if !Host.close_running() { Host.say(std.bytes.of_str("WinBlood is not running.")) }
+            if !Host.close_running() { Host.say(std.bytes.of_str("Hall is not running.")) }
         } else {
             run(false, 2)
         }
@@ -49,7 +49,7 @@ fn guard() -> u8 needs { Host } {
     let n = Host.other_taskbar(mut buf)
     if n > 0 {
         let name = std.text.from_utf8_lossy(buf[0..n])
-        Host.say(std.bytes.of_str("${name} already replaces the Windows taskbar. Close it first, then start WinBlood again."))
+        Host.say(std.bytes.of_str("${name} already replaces the Windows taskbar. Close it first, then start Hall again."))
         return 1
     }
     let state = Host.taskbar_state()
@@ -61,7 +61,7 @@ fn guard() -> u8 needs { Host } {
         Host.restore(state)
         if core.guard.after(code, restarts) == .Stop {
             if code != 0 && code != 1 && code != 0xFFFFFFFF {
-                Host.say(std.bytes.of_str("WinBlood stopped working several times (code ${code}). The Windows taskbar is back."))
+                Host.say(std.bytes.of_str("Hall stopped working several times (code ${code}). The Windows taskbar is back."))
             }
             Host.search_quit()
             return 0
@@ -395,7 +395,7 @@ fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs 
     let folders = s.live && Host.folders(-1)
     if s.live {
         items.push("\n${if starts { "*" } else { "" }}Start when I sign in")
-        items.push("\n${if folders { "*" } else { "" }}Open folders with WinBlood")
+        items.push("\n${if folders { "*" } else { "" }}Open folders with Hall")
     }
     items.push(if s.live { "\n-\nQuit and show the Windows taskbar" } else { "\n-\nClose the preview" })
     let pick = Host.menu(x, y, std.bytes.of_str(items)).to_i64()
@@ -414,11 +414,11 @@ fn bar_menu(mut s: State, x: i32, y: i32) needs { Host, std.sys.Env, std.sys.Fs 
     } else if pick == after + 1 {
         Host.search(true)
     } else if pick == after + 2 {
-        Host.launch(std.bytes.of_str("WinBlood.Tasks"), [])
+        Host.launch(std.bytes.of_str("Hall.Tasks"), [])
     } else if pick == after + 3 {
-        Host.launch(std.bytes.of_str("WinBlood.Disk"), [])
+        Host.launch(std.bytes.of_str("Hall.Disk"), [])
     } else if pick == after + 4 {
-        Host.launch(std.bytes.of_str("WinBlood.Settings"), [])
+        Host.launch(std.bytes.of_str("Hall.Settings"), [])
     } else if s.live && pick == after + 5 {
         let _ = Host.autostart(if starts { 0 } else { 1 })
     } else if s.live && pick == after + 6 {

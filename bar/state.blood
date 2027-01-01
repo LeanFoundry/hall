@@ -166,7 +166,7 @@ pub fn load_status(mut s: State) needs { Host } {
 
 fn folder() -> str needs { std.sys.Env } {
     let base = std.os.env("APPDATA") catch { _ => "." }
-    "${base}\\WinBlood"
+    "${base}\\Hall"
 }
 
 pub fn read_config() -> core.config.Config needs { std.sys.Env, std.sys.Fs } {
