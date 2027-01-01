@@ -58,6 +58,13 @@ Last, delete the folder with the program.
 
 Right-click an empty part of the bar for the settings and Quit. The settings window chooses the tray icons and the items (network, volume, battery, clock, power button) on the bar, its height (24 to 56 px), starting at sign-in, opening folders and the Windows key; the bar follows at once. `%APPDATA%\Hall\bar.txt` keeps the choices, `tray.txt` the programs that have shown a tray icon.
 
+A click on a symbol opens its panel:
+
+- **Sound**: the volume, the speaker to play through, and a slider for every program that plays. The symbol beside a slider mutes it.
+- **Network**: cables with their address, Wi-Fi on and off, and the networks in reach. Hall asks for a password where one is needed; company networks that need more open in Windows' settings.
+- **Battery**: what is left, and for how long.
+- **Clock**: the month, and the notifications Windows has kept. A click opens one, its cross removes it.
+
 ## Start
 
 The Windows key opens it, and so does the logo on the bar. Pinned apps are at the left, every app by letter at the right, your name and the power button at the foot. Typing searches at once, as in the search window; "shut down", "restart", "lock" and "sign out" are found too.

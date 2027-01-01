@@ -1,0 +1,627 @@
+/// The panels that open from the bar's own symbols and its clock: what they list, how they look, and what a click does.
+namespace bar
+
+/// What a line stands for. `Item` is the C side's own number.
+@derive(Copy, Eq)
+pub enum Act { Nothing, Master, Item(u64), Join(u64), Clear, Link(u64) }
+
+pub struct Line {
+    pub kind: core.panels.Kind
+    pub act: Act
+    pub text: str
+    pub note: str
+    pub body: str
+    pub glyph: i64
+    pub icon: i64
+    pub value: i64
+    /// Chosen, connected, or switched on.
+    pub on: bool
+    pub dim: bool
+    /// The symbol of the button at the right, 0 for none.
+    pub side: i64
+}
+
+@derive(Copy, Eq)
+pub struct Hot { pub line: u64, pub zone: core.panels.Zone }
+
+pub struct View {
+    pub lines: Vec<Line>
+    pub top: i64
+    pub hot: Option<Hot>
+    /// The slider that is being dragged.
+    pub held: Option<u64>
+    pub opened: i64
+    pub loaded: i64
+    /// The month shown, 0 for this one.
+    pub year: i64
+    pub month: i64
+    /// The network whose password is asked for, and what to say about the last attempt.
+    pub asking: str
+    pub said: str
+    /// Where the pointer is, for the days and the month's arrows.
+    pub x: i64
+    pub y: i64
+}
+
+pub fn no_view() -> View {
+    View { lines: [], top: 0, hot: .None, held: .None, opened: 0, loaded: 0, year: 0, month: 0, asking: "", said: "", x: -1, y: -1 }
+}
+
+const LINKS: [str; 5] = ["ms-settings:sound", "ms-settings:network", "ms-settings:powersleep", "ms-settings:notifications", "ms-settings:privacy-location"]
+
+pub fn is_view(p: Panel) -> bool { p == .Sound || p == .Network || p == .Battery || p == .Calendar }
+
+fn item_text(i: u64, field: i32) -> str needs { Host } {
+    // A notification may be 5 KB long and carries its words near the start.
+    let buf: [u8; 8192] = [0; 8192]
+    let n = Host.panels_text(i.to_i32(), field, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+fn item_row(i: u64) -> PanelRow needs { Host } {
+    let r = PanelRow { kind: 0, value: 0, flags: 0, icon: 0 }
+    Host.panels_row(i.to_i32(), mut r)
+    r
+}
+
+fn line(kind: core.panels.Kind, act: Act, text: str) -> Line {
+    Line { kind, act, text: text.clone(), note: "", body: "", glyph: 0, icon: 0, value: 0, on: false, dim: false, side: 0 }
+}
+
+fn link(i: u64, text: str) -> Line {
+    let l = line(.Choice, .Link(i), text)
+    l.glyph = 0xE713
+    l
+}
+
+/// Reads the open panel's list again and draws it.
+pub fn load_view(mut s: State) needs { Host } {
+    s.view.loaded = Host.now()
+    let was = s.view.lines.len()
+    let lines = match s.panel {
+        .Sound => sound_lines(s)
+        .Network => network_lines(mut s)
+        .Battery => battery_lines(s)
+        _ => calendar_lines()
+    }
+    s.view.lines = lines
+    if was > 0 { place_view(mut s, false) }
+}
+
+fn sound_lines(s: State) -> Vec<Line> needs { Host } {
+    let out: Vec<Line> = []
+    let n = Host.panels_load(0).to_u64()
+    if s.status.volume < 0 {
+        out.push(line(.Word, .Nothing, "No speaker is connected."))
+    } else {
+        let all = line(.Slider, .Master, "Volume")
+        all.value = s.status.volume.to_i64()
+        all.dim = s.status.muted != 0
+        all.glyph = core.status.volume_glyph(all.value, all.dim)
+        out.push(all)
+    }
+    let speakers: Vec<Line> = []
+    let programs: Vec<Line> = []
+    for i in 0..n {
+        let r = item_row(i)
+        if r.kind == 0 {
+            let l = line(.Choice, .Item(i), item_text(i, 0))
+            l.glyph = 0xE7F5
+            l.on = r.flags != 0
+            speakers.push(l)
+        } else {
+            let l = line(.Slider, .Item(i), item_text(i, 0))
+            l.icon = r.icon
+            l.glyph = 0xE7F3
+            l.value = r.value.to_i64()
+            l.dim = r.flags != 0
+            programs.push(l)
+        }
+    }
+    if speakers.len() > 1 {
+        out.push(line(.Title, .Nothing, "Play sound through"))
+        for l in speakers { out.push(l.clone()) }
+    }
+    if programs.len() > 0 {
+        out.push(line(.Title, .Nothing, "Programs"))
+        for l in programs { out.push(l.clone()) }
+    }
+    out.push(link(0, "Sound settings"))
+    out
+}
+
+fn network_lines(mut s: State) -> Vec<Line> needs { Host } {
+    let out: Vec<Line> = []
+    let n = Host.panels_load(1).to_u64()
+    let wifi = Host.panels_wifi()
+    if wifi == 2 { s.view.said = "Could not connect. Check the password and try again." }
+    if wifi == 1 { s.view.said = "Connecting..." }
+    if wifi == 0 && s.view.said == "Connecting..." { s.view.said = "" }
+    let radio = false
+    for i in 0..n {
+        let r = item_row(i)
+        let name = item_text(i, 0)
+        if r.kind == 0 {
+            let l = line(.Choice, .Nothing, name)
+            l.glyph = 0xE839
+            l.note = item_text(i, 1)
+            l.on = true
+            out.push(l)
+        } else if r.kind == 2 {
+            radio = r.flags != 0
+            let l = line(.Title, .Item(i), "Wi-Fi")
+            l.side = if radio { 0xEC11 } else { 0xEC12 }
+            l.on = radio
+            out.push(l)
+            if s.view.said.len() > 0 { out.push(line(.Word, .Nothing, s.view.said)) }
+            if wifi == 3 {
+                out.push(line(.Word, .Nothing, "Windows shows networks only while location is on."))
+                out.push(link(4, "Location settings"))
+            }
+        } else {
+            let joined = r.flags % 2 != 0
+            let secured = r.flags / 2 % 2 != 0
+            let l = line(.Choice, if joined { .Item(i) } else { .Join(i) }, name)
+            l.glyph = core.panels.signal_glyph(r.value.to_i64())
+            l.on = joined
+            l.note = if joined { "Connected" } else if r.flags / 4 % 2 != 0 { "Saved" } else if secured { "" } else { "Open" }
+            out.push(l)
+            if name == s.view.asking && !joined { out.push(line(.Field, .Join(i), "Password")) }
+        }
+    }
+    if out.len() == 0 { out.push(line(.Word, .Nothing, "No network is connected.")) }
+    out.push(link(1, "Network settings"))
+    out
+}
+
+fn battery_lines(s: State) -> Vec<Line> needs { Host } {
+    let out: Vec<Line> = []
+    let now = line(.Choice, .Nothing, "${s.status.battery}%")
+    let plugged = s.status.charging != 0
+    now.glyph = core.status.battery_glyph(s.status.battery.to_i64(), plugged)
+    let left = core.panels.lasting(Host.battery_left())
+    now.note = if plugged { "Plugged in" } else if left.len() > 0 { "${left} left" } else { "On battery" }
+    out.push(now)
+    out.push(link(2, "Power settings"))
+    out
+}
+
+fn calendar_lines() -> Vec<Line> needs { Host } {
+    let out: Vec<Line> = [line(.Month, .Nothing, "")]
+    let n = Host.panels_load(2).to_u64()
+    let head = line(.Title, if n > 0 { .Clear } else { .Nothing }, if n > 0 { "Notifications" } else { "No notifications" })
+    if n > 0 { head.note = "Clear all" }
+    out.push(head)
+    for i in 0..n {
+        let t = core.toast.parse(item_text(i, 2))
+        let l = line(.Note, .Item(i), if t.title.len() > 0 { t.title } else { item_text(i, 0) })
+        let r = item_row(i)
+        l.body = t.body.clone()
+        l.note = "${item_text(i, 0)}  ${core.panels.ago(r.value.to_i64())}"
+        l.icon = r.icon
+        l.side = 0xE8BB
+        out.push(l)
+    }
+    out.push(link(3, "Notification settings"))
+    out
+}
+
+// ---------------------------------------------------------------- opening and drawing
+
+fn kinds(v: View) -> Vec<core.panels.Kind> {
+    let out: Vec<core.panels.Kind> = []
+    for l in v.lines { out.push(l.kind) }
+    out
+}
+
+fn view_height(s: State) -> i64 needs { Host } {
+    let scale = scale_of(s, s.panel_bar)
+    let all = core.panels.total(kinds(s.view), scale)
+    let room = Host.room(s.panel_bar).to_i64() - core.metrics.px(24, scale)
+    if all > room { room } else { all }
+}
+
+pub fn open_view(mut s: State, panel: Panel, surface: i32) needs { Host } {
+    s.panel = panel
+    s.panel_bar = surface
+    s.cells = []
+    s.cell = .None
+    s.view = no_view()
+    s.view.opened = Host.now()
+    load_view(mut s)
+    place_view(mut s, true)
+}
+
+pub fn close_view(mut s: State) needs { Host } {
+    Host.panels_field(0, 0, 0, 0, 0, 0, 0)
+    let _ = Host.panels_load(-1)
+    s.view = no_view()
+}
+
+fn part_of(p: Panel) -> core.layout.Part {
+    match p {
+        .Sound => .Volume
+        .Network => .Network
+        .Battery => .Battery
+        _ => .Clock
+    }
+}
+
+/// Sizes the window for its lines and draws them.
+fn place_view(mut s: State, first: bool) needs { Host } {
+    let scale = scale_of(s, s.panel_bar)
+    let height = view_height(s)
+    s.view.top = core.panels.held(s.view.top, core.panels.total(kinds(s.view), scale), height)
+    let width = core.metrics.px(core.panels.WIDTH, scale)
+    Host.panel_size(width.to_i32(), height.to_i32())
+    draw_view(s)
+    let info = s.bars[s.panel_bar.to_u64()]
+    // The symbol may be hidden in the settings while its panel is open.
+    let slot = core.layout.find(slots(s, s.panel_bar), part_of(s.panel)) ?? core.layout.Slot { part: .Clock, x: info.width.to_i64(), width: 0 }
+    place_at(s, s.panel_bar, slot, width, height)
+}
+
+fn strong(c: Colors) -> u32 { 0xFF000000 | c.accent }
+
+pub fn draw_view(s: State) needs { Host } {
+    let c = colors(s.theme)
+    let scale = scale_of(s, s.panel_bar)
+    let width = core.metrics.px(core.panels.WIDTH, scale)
+    let height = view_height(s)
+    let pad = core.metrics.px(core.panels.PAD, scale)
+    let mark = core.metrics.px(core.panels.MARK, scale)
+    let side = core.metrics.px(core.panels.SIDE, scale)
+    let font = core.metrics.px(12, scale)
+    let size = core.metrics.px(16, scale)
+    fill(PANEL, 0, 0, width, height, 0, c.back)
+    let bands = core.panels.place(kinds(s.view), scale, s.view.top)
+    let field = false
+    for i in 0..bands.len() {
+        let l = s.view.lines[i]
+        let y = bands[i].y
+        let h = bands[i].height
+        if y + h <= 0 || y >= height { continue }
+        let on_row = s.view.hot == .Some(Hot { line: i, zone: .Row })
+        let on_mark = s.view.hot == .Some(Hot { line: i, zone: .Mark })
+        let on_side = s.view.hot == .Some(Hot { line: i, zone: .Side })
+        let inset = pad / 2
+        match l.kind {
+            .Title => {
+                label_bold(pad, y, width - 2 * pad, h, font, c.text, l.text)
+                if l.note.len() > 0 {
+                    let w = Host.measure(font.to_i32(), 0, std.bytes.of_str(l.note)).to_i64()
+                    label(PANEL, width - pad - w, y, w + 2, h, font, 0, if on_row || on_side { c.text } else { c.dim }, l.note)
+                }
+                if l.side != 0 { draw_switch(width - pad, y, h, scale, l.on, c) }
+            }
+            .Word => label(PANEL, pad, y, width - 2 * pad, h, font, 0, c.dim, l.text)
+            .Choice => {
+                if l.act != .Nothing && (on_row || on_side) { fill(PANEL, inset, y + 1, width - 2 * inset, h - 2, inset, c.hover) }
+                symbol(PANEL, 0, y, mark, h, font + font / 4, if l.on { strong(c) } else { c.text }, l.glyph)
+                let w = if l.note.len() > 0 { Host.measure(font.to_i32(), 0, std.bytes.of_str(l.note)).to_i64() + 2 } else if l.on { font * 2 } else { 0 }
+                label(PANEL, mark, y, width - mark - pad * 2 - w, h, font, 0, c.text, l.text)
+                if l.note.len() > 0 { label(PANEL, width - pad - w, y, w, h, font, 0, c.dim, l.note) } else if l.on { symbol(PANEL, width - pad - font * 2, y, font * 2, h, font, strong(c), 0xE73E) }
+            }
+            .Slider => {
+                if on_mark { fill(PANEL, inset, y + 3, mark - inset, h - 6, inset, c.hover) }
+                if l.icon != 0 && !l.dim {
+                    Host.icon(PANEL, ((mark - size) / 2).to_i32(), (y + (h - size) / 2).to_i32(), size.to_i32(), l.icon)
+                } else {
+                    symbol(PANEL, 0, y, mark, h, font + font / 4, if l.dim { c.dim } else { c.text }, if l.dim { 0xE74F } else { l.glyph })
+                }
+                let left = mark
+                let track = width - mark - side
+                let thin = core.metrics.px(4, scale)
+                let knob = core.metrics.px(if on_row || s.view.held == .Some(i) { 16 } else { 12 }, scale)
+                // A program's slider carries its name above the track.
+                let named = l.act != .Master
+                let middle = if named { y + h * 2 / 3 } else { y + h / 2 }
+                if named { label(PANEL, left, y, track, h / 2, font - 1, 0, c.dim, l.text) }
+                let at = track * l.value / 100
+                fill(PANEL, left, middle - thin / 2, track, thin, thin / 2, c.active)
+                if !l.dim { fill(PANEL, left, middle - thin / 2, at, thin, thin / 2, strong(c)) }
+                fill(PANEL, left + at - knob / 2, middle - knob / 2, knob, knob, knob / 2, if l.dim { c.dim } else { strong(c) })
+                label(PANEL, width - side, y, side - pad / 2, h, font, 2, c.text, "${l.value}")
+            }
+            .Field => {
+                let box = h - 2 * inset
+                fill(PANEL, mark, y + inset, width - mark - pad, box, inset, c.active)
+                let line = font + font / 2
+                Host.panels_field((mark + pad / 2).to_i32(), (y + (h - line) / 2).to_i32(), (width - mark - pad * 2 - box).to_i32(), line.to_i32(), font.to_i32(), c.text, blend(c))
+                symbol(PANEL, width - pad - box, y + inset, box, box, font, if on_row || on_side { strong(c) } else { c.text }, 0xE72A)
+                field = true
+            }
+            .Note => {
+                if on_row || on_side { fill(PANEL, inset, y + 1, width - 2 * inset, h - 2, inset, c.hover) }
+                let third = (h - pad) / 3
+                let top = y + pad / 2
+                Host.icon(PANEL, pad.to_i32(), (top + (third - size) / 2).to_i32(), size.to_i32(), l.icon)
+                label(PANEL, pad + size + pad / 2, top, width - side - pad - size, third, font - 1, 0, c.dim, l.note)
+                label_bold(pad, top + third, width - 2 * pad, third, font, c.text, l.text)
+                label(PANEL, pad, top + 2 * third, width - 2 * pad, third, font, 0, c.text, l.body)
+                if on_row || on_side { symbol(PANEL, width - side, y, side, third + pad, font - 2, if on_side { c.text } else { c.dim }, l.side) }
+            }
+            .Month => draw_month(s, c, y, width, scale)
+        }
+    }
+    if !field { Host.panels_field(0, 0, 0, 0, 0, 0, 0) }
+    Host.present(PANEL)
+}
+
+/// The field's own window cannot be see-through: this is `active` on `back`.
+fn blend(c: Colors) -> u32 { if c.back == 0xFFEEEEEE { 0xFFD1D1D1 } else { 0xFF424242 } }
+
+fn label_bold(x: i64, y: i64, w: i64, h: i64, size: i64, color: u32, text: str) needs { Host } {
+    Host.text(PANEL, x.to_i32(), y.to_i32(), w.to_i32(), h.to_i32(), size.to_i32(), 1, 0, color, std.bytes.of_str(text))
+}
+
+fn draw_switch(right: i64, y: i64, h: i64, scale: i64, on: bool, c: Colors) needs { Host } {
+    let w = core.metrics.px(36, scale)
+    let t = core.metrics.px(18, scale)
+    let k = core.metrics.px(12, scale)
+    let top = y + (h - t) / 2
+    let gap = (t - k) / 2
+    fill(PANEL, right - w, top, w, t, t / 2, if on { strong(c) } else { c.active })
+    fill(PANEL, if on { right - gap - k } else { right - w + gap }, top + gap, k, k, k / 2, if on { 0xFFFFFFFF } else { c.text })
+}
+
+// ---------------------------------------------------------------- the month
+
+struct Words { year: i64, month: i64, day: i64, first: i64, title: str, names: Vec<str> }
+
+fn calendar_words(year: i64, month: i64) -> Words needs { Host } {
+    let buf: [u8; 600] = [0; 600]
+    let n = Host.calendar(year.to_i32(), month.to_i32(), mut buf)
+    let text = std.text.from_utf8_lossy(buf[0..n])
+    let out = Words { year: 2000, month: 1, day: 1, first: 0, title: "", names: [] }
+    let at: u64 = 0
+    for part in text.split("\n") {
+        if at == 0 {
+            let k: u64 = 0
+            for p in part.split(" ") {
+                let v = std.num.parse_i64(p) ?? 1
+                if k == 0 { out.year = v } else if k == 1 { out.month = v } else if k == 2 { out.day = v } else { out.first = v }
+                k += 1
+            }
+        } else if at == 1 { out.title = part.clone() } else { out.names.push(part.clone()) }
+        at += 1
+    }
+    out
+}
+
+fn draw_month(s: State, c: Colors, y: i64, width: i64, scale: i64) needs { Host } {
+    let w = calendar_words(s.view.year, s.view.month)
+    let year = if s.view.month == 0 { w.year } else { s.view.year }
+    let month = if s.view.month == 0 { w.month } else { s.view.month }
+    let pad = core.metrics.px(core.panels.PAD, scale)
+    let font = core.metrics.px(12, scale)
+    let head = core.metrics.px(36, scale)
+    let row = core.metrics.px(30, scale)
+    label_bold(pad, y, width - 2 * pad - 2 * head, head, font + font / 6, c.text, w.title)
+    for side in 0..2 {
+        let x = width - pad / 2 - head * (2 - side.to_i64())
+        if s.view.y >= y && s.view.y < y + head && s.view.x >= x && s.view.x < x + head { fill(PANEL, x + 2, y + 2, head - 4, head - 4, pad / 2, c.hover) }
+        symbol(PANEL, x, y, head, head, font, c.text, if side == 0 { 0xE70E } else { 0xE70D })
+    }
+    let cell = (width - 2 * pad) / 7
+    for i in 0..7 {
+        let name = (i.to_i64() + w.first) % 7
+        if name.to_u64() < w.names.len() { label(PANEL, pad + cell * i.to_i64(), y + head, cell, row * 4 / 5, font - 1, 1, c.dim, w.names[name.to_u64()]) }
+    }
+    let days = core.calendar.days(year, month, w.first)
+    for i in 0..days.len() {
+        let d = days[i]
+        let x = pad + cell * (i % 7).to_i64()
+        let top = y + head + row * 4 / 5 + row * (i / 7).to_i64()
+        let today = d == core.calendar.Day { year: w.year, month: w.month, day: w.day }
+        let dot = row - pad / 3
+        if today { fill(PANEL, x + (cell - dot) / 2, top + (row - dot) / 2, dot, dot, dot / 2, strong(c)) }
+        label(PANEL, x, top, cell, row, font, 1, if today { 0xFFFFFFFF } else if d.month == month { c.text } else { c.dim }, "${d.day}")
+    }
+}
+
+fn turn_month(mut s: State, by: i64) needs { Host } {
+    if s.view.month == 0 {
+        let now = calendar_words(0, 0)
+        s.view.year = now.year
+        s.view.month = now.month
+    }
+    let to = core.calendar.turned(s.view.year, s.view.month, by)
+    s.view.year = to.year
+    s.view.month = to.month
+    draw_view(s)
+}
+
+// ---------------------------------------------------------------- input
+
+fn reacts(l: Line) -> bool { l.act != .Nothing }
+
+fn hot_at(s: State, x: i64, y: i64) -> Option<Hot> {
+    let scale = scale_of(s, s.panel_bar)
+    if core.panels.row_at(core.panels.place(kinds(s.view), scale, s.view.top), y) is .Some(i) {
+        let l = s.view.lines[i]
+        if reacts(l) { return .Some(Hot { line: i, zone: core.panels.zone(l.kind, x, scale, l.side != 0) }) }
+    }
+    .None
+}
+
+fn set_value(mut s: State, i: u64, value: i64) needs { Host } {
+    if s.view.lines[i].value == value && !s.view.lines[i].dim { return }
+    s.view.lines[i].value = value
+    if value > 0 { s.view.lines[i].dim = false }
+    match s.view.lines[i].act {
+        .Master => {
+            Host.set_volume(value.to_i32())
+            load_status(mut s)
+            s.view.lines[i].glyph = core.status.volume_glyph(value, s.view.lines[i].dim)
+        }
+        .Item(k) => Host.panels_do(k.to_i32(), 2, value.to_i32())
+        _ => {}
+    }
+    draw_view(s)
+}
+
+pub fn on_view(mut s: State, ev: Event) needs { Host } {
+    let x = ev.x.to_i64()
+    let y = ev.y.to_i64()
+    if ev.kind == EV_KEY {
+        if ev.x == 13 { join(mut s) } else {
+            s.view.asking = ""
+            load_view(mut s)
+        }
+        return
+    }
+    s.in_panel = ev.kind != EV_LEAVE
+    if ev.kind == EV_LEAVE || ev.kind == EV_MOVE {
+        s.view.x = if ev.kind == EV_LEAVE { -1 } else { x }
+        s.view.y = if ev.kind == EV_LEAVE { -1 } else { y }
+        if s.view.held is .Some(i) {
+            if ev.kind == EV_MOVE { set_value(mut s, i, core.panels.percent(x, scale_of(s, s.panel_bar))) }
+            return
+        }
+        let at: Option<Hot> = if ev.kind == EV_LEAVE { .None } else { hot_at(s, x, y) }
+        if at == s.view.hot && s.panel != .Calendar { return }
+        s.view.hot = at
+        draw_view(s)
+        return
+    }
+    let at = hot_at(s, x, y)
+    if ev.kind == EV_WHEEL {
+        let up = ev.data > 0
+        if at is .Some(h) {
+            if s.view.lines[h.line].kind == .Slider {
+                set_value(mut s, h.line, core.status.wheel_volume(s.view.lines[h.line].value, ev.data))
+                return
+            }
+        }
+        let scale = scale_of(s, s.panel_bar)
+        let all = core.panels.total(kinds(s.view), scale)
+        let seen = view_height(s)
+        if s.panel == .Calendar && all <= seen {
+            turn_month(mut s, if up { -1 } else { 1 })
+            return
+        }
+        s.view.top = core.panels.held(s.view.top - ev.data * core.metrics.px(72, scale) / 120, all, seen)
+        draw_view(s)
+        return
+    }
+    if ev.kind == EV_DOWN {
+        if at is .Some(h) {
+            if s.view.lines[h.line].kind == .Slider && h.zone != .Mark {
+                s.view.held = .Some(h.line)
+                set_value(mut s, h.line, core.panels.percent(x, scale_of(s, s.panel_bar)))
+            }
+        }
+        return
+    }
+    if ev.kind != EV_UP { return }
+    if s.view.held is .Some(_) {
+        s.view.held = .None
+        draw_view(s)
+        return
+    }
+    if s.panel == .Calendar { if month_click(mut s, x, y) { return } }
+    if at is .Some(h) { press(mut s, h) }
+}
+
+/// The arrows turn the page; the month's name goes back to this one.
+fn month_click(mut s: State, x: i64, y: i64) -> bool needs { Host } {
+    let scale = scale_of(s, s.panel_bar)
+    let b = core.panels.place(kinds(s.view), scale, s.view.top)[0]
+    let head = core.metrics.px(36, scale)
+    if y < b.y || y >= b.y + head { return false }
+    let right = core.metrics.px(core.panels.WIDTH, scale) - core.metrics.px(core.panels.PAD / 2, scale)
+    if x >= right - head { turn_month(mut s, 1) } else if x >= right - 2 * head { turn_month(mut s, -1) } else {
+        s.view.month = 0
+        draw_view(s)
+    }
+    true
+}
+
+fn press(mut s: State, h: Hot) needs { Host } {
+    let act = s.view.lines[h.line].act
+    match act {
+        .Nothing => {}
+        .Master => {
+            Host.toggle_mute()
+            load_status(mut s)
+            load_view(mut s)
+        }
+        .Link(i) => {
+            close_panel(mut s)
+            Host.open(std.bytes.of_str(LINKS[i]), 0)
+        }
+        .Clear => {
+            for l in s.view.lines { if l.kind == .Note { if l.act is .Item(i) { Host.panels_do(i.to_i32(), 3, 0) } } }
+            load_view(mut s)
+        }
+        .Join(i) => {
+            if s.view.lines[h.line].kind == .Field {
+                join(mut s)
+                return
+            }
+            let r = item_row(i)
+            s.view.said = ""
+            // What was typed for one network must not reach another.
+            Host.panels_field(0, 0, 0, 0, 0, 0, 0)
+            if r.flags / 4 % 2 != 0 || r.flags / 2 % 2 == 0 {
+                s.view.asking = ""
+                let _ = Host.panels_join(i.to_i32(), [])
+            } else { s.view.asking = s.view.lines[h.line].text.clone() }
+            load_view(mut s)
+        }
+        .Item(i) => {
+            if s.panel == .Calendar {
+                if h.zone == .Side {
+                    Host.panels_do(i.to_i32(), 3, 0)
+                    load_view(mut s)
+                } else {
+                    let t = core.toast.parse(item_text(i, 2))
+                    Host.panels_open(i.to_i32(), std.bytes.of_str(t.launch), t.link)
+                    close_panel(mut s)
+                }
+                return
+            }
+            if h.zone == .Row && s.view.lines[h.line].kind == .Slider { return }
+            Host.panels_do(i.to_i32(), if h.zone == .Mark { 1 } else { 0 }, 0)
+            load_status(mut s)
+            load_view(mut s)
+        }
+    }
+}
+
+fn join(mut s: State) needs { Host } {
+    for i in 0..s.view.lines.len() {
+        if s.view.lines[i].kind != .Field { continue }
+        let .Join(k) = s.view.lines[i].act else { return }
+        let buf: [u8; 256] = [0; 256]
+        let n = Host.panels_password(mut buf)
+        let got = Host.panels_join(k.to_i32(), buf[0..n])
+        if got == 1 { s.view.said = "A password has 8 to 63 characters." } else {
+            s.view.asking = ""
+            s.view.said = ""
+            if got == 2 { Host.open(std.bytes.of_str(LINKS[1]), 0) }
+        }
+        load_view(mut s)
+        return
+    }
+}
+
+/// While a panel is open its list follows what happens. A click elsewhere closes it.
+pub fn settle_view(mut s: State) needs { Host } {
+    if s.view.held is .Some(_) { return }
+    if Host.pressed_elsewhere() {
+        close_panel(mut s)
+        return
+    }
+    let now = Host.now()
+    if now - s.view.loaded < 2000 { return }
+    // A list that moves under the pointer makes wrong clicks: networks are looked for when the panel opens and while one is joined.
+    let still = s.view.asking.len() > 0 || (s.in_panel && now - s.view.opened > 6000 && Host.panels_wifi() == 0 && s.view.said.len() == 0)
+    if s.panel == .Network && still { return }
+    if s.panel == .Calendar && !Host.panels_changed() {
+        s.view.loaded = now
+        return
+    }
+    load_view(mut s)
+}

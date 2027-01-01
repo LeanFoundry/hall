@@ -1,0 +1,121 @@
+/// What a notification says. Programs hand Windows a small XML text.
+namespace core.toast
+
+pub struct Toast {
+    pub title: str
+    pub body: str
+    /// Handed back to the program when its notification is clicked.
+    pub launch: str
+    /// `launch` is an address to open, not a word for the program.
+    pub link: bool
+}
+
+/// `&amp;` and its like become the letters they stand for.
+pub fn plain(text: str) -> str {
+    let out = ""
+    let first = true
+    for part in text.split("&") {
+        if first {
+            out.push(part)
+            first = false
+            continue
+        }
+        let bytes = std.bytes.of_str(part)
+        let end = bytes.len()
+        for i in 0..bytes.len() {
+            if i > 8 { break }
+            if bytes[i] == ';' {
+                end = i
+                break
+            }
+        }
+        let name = if end < bytes.len() { part[0..end].clone() } else { "" }
+        let letter = if name == "amp" { "&" } else if name == "lt" { "<" } else if name == "gt" { ">" } else if name == "quot" { "\"" } else if name == "apos" { "'" } else if name.starts_with("#") { coded(name) } else { "" }
+        if letter.len() == 0 {
+            out.push("&")
+            out.push(part)
+        } else {
+            out.push(letter)
+            out.push(part[end + 1..part.len()])
+        }
+    }
+    out
+}
+
+/// `#10` and `#x1F600`. Signs that are not letters become a space.
+fn coded(name: str) -> str {
+    let n: u64 = 0
+    let bytes = std.bytes.of_str(name)
+    let hex = bytes.len() > 1 && (bytes[1] == 'x' || bytes[1] == 'X')
+    let start: u64 = if hex { 2 } else { 1 }
+    let base: u64 = if hex { 16 } else { 10 }
+    for i in start..bytes.len() {
+        let b = bytes[i]
+        let digit: u8 = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { 0 }
+        n = n * base + digit.to_u64()
+        if n > 0x10FFFF { return " " }
+    }
+    if n < 32 { return " " }
+    let out: Vec<u8> = []
+    if n < 0x80 {
+        out.push(n.to_u8())
+    } else if n < 0x800 {
+        out.push((0xC0 + n / 64).to_u8())
+        out.push((0x80 + n % 64).to_u8())
+    } else if n < 0x10000 {
+        out.push((0xE0 + n / 4096).to_u8())
+        out.push((0x80 + n / 64 % 64).to_u8())
+        out.push((0x80 + n % 64).to_u8())
+    } else {
+        out.push((0xF0 + n / 262144).to_u8())
+        out.push((0x80 + n / 4096 % 64).to_u8())
+        out.push((0x80 + n / 64 % 64).to_u8())
+        out.push((0x80 + n % 64).to_u8())
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The value of `name` in the inside of a tag, such as `toast launch="x"`.
+pub fn attribute(tag: str, name: str) -> str {
+    let marks: Vec<str> = ["\"", "'"]
+    for mark in marks {
+        let parts: Vec<str> = []
+        for p in tag.split(mark) { parts.push(p.clone()) }
+        let i: u64 = 0
+        while i + 1 < parts.len() {
+            let before = parts[i].trim().clone()
+            if before == "${name}=" || before.ends_with(" ${name}=") || before.ends_with("\n${name}=") { return plain(parts[i + 1]) }
+            i += 1
+        }
+    }
+    ""
+}
+
+/// The first text is the title; the others follow each other in the body. Words on buttons are not read.
+pub fn parse(xml: str) -> Toast {
+    let t = Toast { title: "", body: "", launch: "", link: false }
+    let texts: u64 = 0
+    for piece in xml.split("<") {
+        let parts: Vec<str> = []
+        for p in piece.split(">") { parts.push(p.clone()) }
+        let tag = parts[0].clone()
+        if tag == "toast" || tag.starts_with("toast ") {
+            t.launch = attribute(tag, "launch")
+            t.link = attribute(tag, "activationType") == "protocol"
+        }
+        if tag.starts_with("actions") { break }
+        if !(tag == "text" || tag.starts_with("text ")) || parts.len() < 2 { continue }
+        // The program's name stands over the notification already.
+        if attribute(tag, "placement") == "attribution" { continue }
+        let said = plain(parts[1]).trim().clone()
+        if said.len() == 0 { continue }
+        if texts == 0 {
+            t.title = said
+        } else {
+            if t.body.len() > 0 { t.body.push(" ") }
+            t.body.push(said)
+        }
+        texts += 1
+    }
+    t
+}

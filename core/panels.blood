@@ -1,0 +1,91 @@
+/// The panels over the bar: sound, network, battery, and the calendar with the notifications. Each is a list of rows.
+namespace core.panels
+
+pub const WIDTH: i64 = 340
+pub const PAD: i64 = 12
+/// Left and right of a slider: its icon, and its number.
+pub const MARK: i64 = 44
+pub const SIDE: i64 = 44
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Title, Word, Choice, Slider, Field, Note, Month }
+
+pub fn height(kind: Kind) -> i64 {
+    match kind {
+        .Title => 36
+        .Word => 30
+        .Choice => 36
+        .Slider => 40
+        .Field => 44
+        .Note => 68
+        .Month => 244
+    }
+}
+
+/// A part of a row that reacts: the row itself, the icon at its left, the button at its right.
+@derive(Copy, Eq, Show)
+pub enum Zone { Row, Mark, Side }
+
+@derive(Copy, Eq, Show)
+pub struct Band { pub y: i64, pub height: i64 }
+
+/// The rows one below the other, `top` pixels of them above the edge.
+pub fn place(kinds: [Kind], scale: i64, top: i64) -> Vec<Band> {
+    let out: Vec<Band> = []
+    let y = core.metrics.px(PAD / 2, scale) - top
+    for k in kinds {
+        let h = core.metrics.px(height(k), scale)
+        out.push(Band { y, height: h })
+        y += h
+    }
+    out
+}
+
+/// All rows with the space above and below.
+pub fn total(kinds: [Kind], scale: i64) -> i64 {
+    let h = 2 * core.metrics.px(PAD / 2, scale)
+    for k in kinds { h += core.metrics.px(height(k), scale) }
+    h
+}
+
+/// How far down the list may be rolled.
+pub fn held(top: i64, all: i64, seen: i64) -> i64 {
+    let most = if all > seen { all - seen } else { 0 }
+    if top > most { most } else if top < 0 { 0 } else { top }
+}
+
+pub fn row_at(bands: [Band], y: i64) -> Option<u64> {
+    for i in 0..bands.len() { if y >= bands[i].y && y < bands[i].y + bands[i].height { return .Some(i) } }
+    .None
+}
+
+pub fn zone(kind: Kind, x: i64, scale: i64, side: bool) -> Zone {
+    if kind == .Slider && x < core.metrics.px(MARK, scale) { return .Mark }
+    if side && x >= core.metrics.px(WIDTH - SIDE, scale) { return .Side }
+    .Row
+}
+
+/// The slider's value under the pointer, 0 to 100.
+pub fn percent(x: i64, scale: i64) -> i64 {
+    let left = core.metrics.px(MARK, scale)
+    let width = core.metrics.px(WIDTH - MARK - SIDE, scale)
+    let v = ((x - left) * 100 + width / 2) / width
+    if v < 0 { 0 } else if v > 100 { 100 } else { v }
+}
+
+/// Four symbols from one bar to full.
+pub fn signal_glyph(quality: i64) -> i64 {
+    if quality < 25 { 0xE872 } else if quality < 50 { 0xE873 } else if quality < 75 { 0xE874 } else { 0xE701 }
+}
+
+/// "3 h 5 min", "12 min". Empty when Windows does not know.
+pub fn lasting(seconds: i64) -> str {
+    if seconds < 0 { return "" }
+    let m = seconds / 60
+    if m < 60 { "${m} min" } else if m % 60 == 0 { "${m / 60} h" } else { "${m / 60} h ${m % 60} min" }
+}
+
+/// How long ago a notification came.
+pub fn ago(seconds: i64) -> str {
+    if seconds < 60 { "now" } else if seconds < 3600 { "${seconds / 60} min" } else if seconds < 86400 { "${seconds / 3600} h" } else { "${seconds / 86400} d" }
+}

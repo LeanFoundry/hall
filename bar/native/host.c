@@ -102,6 +102,7 @@ LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         emit(EV_WHEEL, s, p.x, p.y, GET_WHEEL_DELTA_WPARAM(wp));
         return 0;
     }
+    case WM_CTLCOLOREDIT: return password_color((HDC)wp);
     case WM_CLOSE: emit(EV_QUIT, s, 0, 0, 0); return 0;
     }
     return DefWindowProcW(h, m, wp, lp);
@@ -193,6 +194,9 @@ void wb_bar(int32_t i, BarInfo *out) {
     RECT r = bars[i].rect;
     *out = (BarInfo){ r.left, r.top, r.right - r.left, r.bottom - r.top, bars[i].scale };
 }
+
+// How much of the monitor lies above bar `i`.
+int32_t wb_room(int32_t i) { return bars[i].rect.top - bars[i].area.top; }
 
 // A bar steps aside while a window covers its whole monitor, and stays away while that window remains there.
 static bool covers(HWND h, Bar *b) {
@@ -527,7 +531,7 @@ bool wb_pressed_elsewhere(void) {
     bool pressed = (GetAsyncKeyState(VK_LBUTTON) & 1) | (GetAsyncKeyState(VK_RBUTTON) & 1);
     POINT p;
     GetCursorPos(&p);
-    return pressed && surface_of(WindowFromPoint(p)) < 0;
+    return pressed && surface_of(GetAncestor(WindowFromPoint(p), GA_ROOT)) < 0;
 }
 
 // ---------------------------------------------------------------- menus

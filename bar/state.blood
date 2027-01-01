@@ -7,7 +7,7 @@ pub struct TrayIcon { pub id: i64, pub icon: i64, pub exe: str }
 pub struct Spot { pub surface: i32, pub part: core.layout.Part }
 
 @derive(Copy, Eq)
-pub enum Panel { Closed, Tip, Windows(u64), Tray }
+pub enum Panel { Closed, Tip, Windows(u64), Tray, Sound, Network, Battery, Calendar }
 
 @derive(Copy)
 pub enum Target { Window(i64), Close(i64), Icon(i64) }
@@ -46,6 +46,7 @@ pub struct State {
     pub in_panel: bool
     pub cells: Vec<Cell>
     pub cell: Option<u64>
+    pub view: View
     pub dirty: bool
 }
 

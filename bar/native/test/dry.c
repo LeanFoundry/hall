@@ -32,6 +32,9 @@ void __wrap_wb_tasks_properties(const uint8_t *path, size_t n) { fprintf(stderr,
 bool __wrap_wb_disk_admin(int32_t letter) { if (letter) say("disk_admin", letter, 0); return false; }
 int32_t __wrap_wb_photo_do(int32_t i, int32_t what) { say("photo_do", i, what); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
 void __wrap_wb_photo_full(bool on) { say("photo_full", on, 0); }
+void __wrap_wb_panels_do(int32_t, int32_t what, int32_t value) { say("panels_do", what, value); }
+int32_t __wrap_wb_panels_join(int32_t, const uint8_t *, size_t len) { say("join", (long long)len, 0); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
+void __wrap_wb_panels_open(int32_t, const uint8_t *, size_t, bool link) { say("note_open", link, 0); }
 void __real_wb_settings_changed(void);
 // A bar that runs for real reads its own files again, which changes nothing.
 void __wrap_wb_settings_changed(void) { say("settings_changed", 0, 0); __real_wb_settings_changed(); }
@@ -61,3 +64,39 @@ HWND dry_foreground(void) { return nullptr; }
 // The renamed functions are still declared as imports from a DLL.
 void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_dry_front = dry_front, *__imp_dry_focus = dry_focus, *__imp_dry_hotkey = dry_hotkey, *__imp_dry_hook = dry_hook,
      *__imp_dry_show = dry_show, *__imp_dry_foreground = dry_foreground;
+
+// With DRY_SAMPLE set the panels show sound, a battery and notifications that this PC may not have.
+typedef struct { const char *name, *xml; int32_t kind, value, flags; } Sample;
+static const Sample sounds[] = { { "Speakers (Realtek Audio)", "", 0, 0, 1 }, { "Headphones (USB)", "", 0, 0, 0 }, { "Music", "", 1, 62, 0 }, { "Browser", "", 1, 100, 0 }, { "System sounds", "", 1, 30, 1 } };
+static const Sample notes[] = {
+    { "Calendar", "<toast launch='a'><visual><binding template='ToastGeneric'><text>Design review</text><text>Today at 3:00 PM in the small room, bring the drawings of the new entrance</text></binding></visual></toast>", 0, 40, 0 },
+    { "Backup", "<toast><visual><binding template='ToastGeneric'><text>Backup finished</text><text>1,204 files</text></binding></visual></toast>", 0, 7300, 0 },
+    { "Mail", "<toast><visual><binding template='ToastGeneric'><text>Lunch &amp; learn</text><text>Friday</text></binding></visual></toast>", 0, 90000, 0 },
+};
+static const Sample *samples;
+typedef struct { int32_t kind, value, flags; int64_t icon; } SampleRow;
+int32_t __real_wb_panels_load(int32_t);
+void __real_wb_panels_row(int32_t, SampleRow *);
+size_t __real_wb_panels_text(int32_t, int32_t, uint8_t *, size_t);
+int64_t __real_wb_battery_left(void);
+void __real_wb_status(int32_t *);
+int32_t __wrap_wb_panels_load(int32_t what) {
+    bool on = getenv("DRY_SAMPLE");
+    samples = on && what == 0 ? sounds : on && what == 2 ? notes : nullptr;
+    return samples == sounds ? 5 : samples == notes ? 3 : __real_wb_panels_load(what);
+}
+void __wrap_wb_panels_row(int32_t i, SampleRow *out) {
+    if (!samples) { __real_wb_panels_row(i, out); return; }
+    *out = (SampleRow){ samples[i].kind, samples[i].value, samples[i].flags, (int64_t)(intptr_t)LoadIconW(nullptr, IDI_APPLICATION) };
+}
+size_t __wrap_wb_panels_text(int32_t i, int32_t field, uint8_t *out, size_t cap) {
+    if (!samples) return __real_wb_panels_text(i, field, out, cap);
+    const char *t = field == 2 ? samples[i].xml : field ? "" : samples[i].name;
+    memcpy(out, t, strlen(t));
+    return strlen(t);
+}
+int64_t __wrap_wb_battery_left(void) { return getenv("DRY_SAMPLE") ? 9300 : __real_wb_battery_left(); }
+void __wrap_wb_status(int32_t *out) {
+    __real_wb_status(out);
+    if (getenv("DRY_SAMPLE")) out[0] = 48, out[1] = 0, out[3] = 73, out[4] = 0;
+}

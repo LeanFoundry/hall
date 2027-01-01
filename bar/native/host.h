@@ -101,6 +101,10 @@ void hide_explorer_taskbar(void);
 void reserve_strips(void);
 void restore_taskbar(int state);
 enum { OURS = 0x48616C6C }; // marks the keys that Hall presses itself
+void forget_speaker(void);
+
+// panels.c
+LRESULT password_color(HDC dc);
 
 // search.c
 bool lone_key(bool start, bool down, bool fresh);

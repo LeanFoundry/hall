@@ -227,9 +227,13 @@ size_t wb_clock(bool full, uint8_t *out, size_t cap) {
     return narrow(text, out, cap);
 }
 
+static ULONGLONG asked;
+
+// Another one was chosen: the next call looks at once.
+void forget_speaker(void) { asked = 0; }
+
 static IAudioEndpointVolume *speaker(void) {
     static IAudioEndpointVolume *volume;
-    static ULONGLONG asked;
     ULONGLONG now = GetTickCount64();
     if (asked && now - asked < 5000) return volume; // the default device may change: look again every 5 s
     asked = now;

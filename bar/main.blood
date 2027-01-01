@@ -82,7 +82,7 @@ fn run(live: bool, state: i32) needs { Host, std.sys.Env, std.sys.Fs } {
         status: Status { volume: -1, muted: 0, network: 0, battery: -1, charging: 0 }
         theme: Theme { light: 0, accent: 0xFF0078D4 }
         clock: "", checked: 0, hover: .None, since: 0, quiet: false, press: .None, press_x: 0, dragged: false
-        panel: .Closed, panel_bar: 0, in_panel: false, cells: [], cell: .None, dirty: true
+        panel: .Closed, panel_bar: 0, in_panel: false, cells: [], cell: .None, view: no_view(), dirty: true
     }
     load_status(mut s)
     load_bars(mut s)
@@ -130,7 +130,7 @@ fn handle(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
         if ev.data != s.foreground && !s.flashing.contains(ev.data) { s.flashing.push(ev.data) }
         s.dirty = true
     } else if ev.surface == PANEL {
-        on_panel(mut s, ev)
+        if is_view(s.panel) { on_view(mut s, ev) } else { on_panel(mut s, ev) }
     } else if ev.surface >= 0 && ev.surface.to_u64() < s.bars.len() {
         on_bar(mut s, ev)
     }
@@ -143,6 +143,7 @@ fn spot(s: State, ev: Event) -> Option<Spot> needs { Host } {
 
 fn close_panel(mut s: State) needs { Host } {
     if s.panel == .Closed { return }
+    if is_view(s.panel) { close_view(mut s) }
     s.panel = .Closed
     s.in_panel = false
     s.cells = []
@@ -164,6 +165,10 @@ fn settle(mut s: State) needs { Host } {
     let now = Host.now()
     if s.panel is .Tray {
         if Host.pressed_elsewhere() { close_panel(mut s) }
+        return
+    }
+    if is_view(s.panel) {
+        settle_view(mut s)
         return
     }
     let .Some(at) = s.hover else {
@@ -214,7 +219,7 @@ fn on_bar(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
         s.quiet = false
         // From one preview straight to the next; anything else waits again.
         let browsing = s.panel is .Windows(_)
-        if !(s.panel is .Tray) { close_panel(mut s) }
+        if s.panel != .Tray && !is_view(s.panel) { close_panel(mut s) }
         s.since = if browsing { now - HOVER_MS } else { now }
         if at is .Some(over) {
             if over.part is .Tray(i) { Host.tray_click(s.shown[i].id, 3) }
@@ -251,6 +256,7 @@ fn on_bar(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
         if over.part != .Volume { return }
         Host.set_volume(core.status.wheel_volume(s.status.volume.to_i64(), ev.data).to_i32())
         load_status(mut s)
+        if is_view(s.panel) { return }
         if slot_of(s, over) is .Some(slot) {
             let text = tip(s, .Volume)
             show_tip(mut s, over.surface, slot, text)
@@ -293,10 +299,10 @@ fn click(mut s: State, at: Spot) needs { Host } {
             }
         }
         .Tray(i) => Host.tray_click(s.shown[i].id, 0)
-        .Network => Host.win_key(0x41)
-        .Volume => Host.win_key(0x41)
-        .Battery => Host.win_key(0x41)
-        .Clock => Host.win_key(0x4E)
+        .Network => toggle_view(mut s, was, .Network, at.surface)
+        .Volume => toggle_view(mut s, was, .Sound, at.surface)
+        .Battery => toggle_view(mut s, was, .Battery, at.surface)
+        .Clock => toggle_view(mut s, was, .Calendar, at.surface)
         .Power => {
             let info = s.bars[at.surface.to_u64()]
             let choices = core.power.choices(Host.can_sleep())
@@ -305,6 +311,8 @@ fn click(mut s: State, at: Spot) needs { Host } {
         }
     }
 }
+
+fn toggle_view(mut s: State, was: Panel, want: Panel, surface: i32) needs { Host } { if was != want { open_view(mut s, want, surface) } }
 
 fn inside(s: State, ev: Event) -> Option<u64> {
     let x = ev.x.to_i64()

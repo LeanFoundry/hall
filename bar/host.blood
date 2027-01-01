@@ -49,6 +49,12 @@ pub struct Theme { pub light: i32, pub accent: u32 }
 @repr(C) @derive(Copy, Eq)
 pub struct Status { pub volume: i32, pub muted: i32, pub network: i32, pub battery: i32, pub charging: i32 }
 
+/// One item of a panel. Sound: kind 0 a speaker (flags 1: chosen), 1 a program (value: volume, flags 1: muted).
+/// Network: kind 0 a cable, 1 a Wi-Fi network (value: signal, flags 1 joined, 2 secured, 4 saved), 2 the Wi-Fi adapter (flags 1: on).
+/// Notifications: value is their age in seconds.
+@repr(C) @derive(Copy)
+pub struct PanelRow { pub kind: i32, pub value: i32, pub flags: i32, pub icon: i64 }
+
 pub extern service Host {
     fn start(live: bool, state: i32) = "wb_start"
     fn stop() = "wb_stop"
@@ -56,6 +62,7 @@ pub extern service Host {
     fn now() -> i64 = "wb_now"
     fn bars(height: i32) -> i32 = "wb_bars"
     fn bar(i: i32, mut out: BarInfo) = "wb_bar"
+    fn room(i: i32) -> i32 = "wb_room"
 
     fn fill(s: i32, x: i32, y: i32, w: i32, h: i32, radius: i32, color: u32) = "wb_fill"
     fn text(s: i32, x: i32, y: i32, w: i32, h: i32, size: i32, face: i32, align: i32, color: u32, text: [u8]) = "wb_text"
@@ -97,6 +104,20 @@ pub extern service Host {
     fn can_sleep() -> bool = "wb_can_sleep"
     fn autostart(want: i32) -> bool = "wb_autostart"
     fn folders(want: i32) -> bool = "wb_folders"
+
+    fn panels_load(what: i32) -> i32 = "wb_panels_load"
+    fn panels_row(i: i32, mut out: PanelRow) = "wb_panels_row"
+    fn panels_text(i: i32, field: i32, mut out: [u8]) -> u64 = "wb_panels_text"
+    fn panels_do(i: i32, what: i32, value: i32) = "wb_panels_do"
+    fn panels_join(i: i32, password: [u8]) -> i32 = "wb_panels_join"
+    fn panels_wifi() -> i32 = "wb_panels_wifi"
+    fn panels_changed() -> bool = "wb_panels_changed"
+    fn panels_news() -> bool = "wb_panels_news"
+    fn panels_open(i: i32, launch: [u8], link: bool) = "wb_panels_open"
+    fn panels_field(x: i32, y: i32, w: i32, h: i32, size: i32, color: u32, back: u32) = "wb_panels_field"
+    fn panels_password(mut out: [u8]) -> u64 = "wb_panels_password"
+    fn battery_left() -> i64 = "wb_battery_left"
+    fn calendar(year: i32, month: i32, mut out: [u8]) -> u64 = "wb_calendar"
 
     fn search(what: i32) = "wb_search"
     fn search_quit() = "wb_search_quit"

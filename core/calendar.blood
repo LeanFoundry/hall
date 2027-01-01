@@ -1,0 +1,38 @@
+/// One month as six weeks of seven days.
+namespace core.calendar
+
+@derive(Copy, Eq, Show)
+pub struct Day { pub year: i64, pub month: i64, pub day: i64 }
+
+pub fn length(year: i64, month: i64) -> i64 {
+    if month == 2 { return if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 } }
+    if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+}
+
+/// 0 is Monday, as Windows counts the first day of the week.
+pub fn weekday(d: Day) -> i64 {
+    // Days since 1 January of the year 1, a Monday.
+    let y = d.year - 1
+    let n = y * 365 + y / 4 - y / 100 + y / 400 + d.day - 1
+    for m in 1..d.month { n += length(d.year, m) }
+    n % 7
+}
+
+pub fn turned(year: i64, month: i64, by: i64) -> Day {
+    let n = year * 12 + month - 1 + by
+    Day { year: n / 12, month: n % 12 + 1, day: 1 }
+}
+
+/// 42 days from the week of the first on. `first` is the day a week begins with.
+pub fn days(year: i64, month: i64, first: i64) -> Vec<Day> {
+    let before = (weekday(Day { year, month, day: 1 }) - first + 7) % 7
+    let last = turned(year, month, -1)
+    let next = turned(year, month, 1)
+    let here = length(year, month)
+    let out: Vec<Day> = []
+    for i in 0..42 {
+        let n = i.to_i64() - before + 1
+        out.push(if n < 1 { Day { year: last.year, month: last.month, day: length(last.year, last.month) + n } } else if n > here { Day { year: next.year, month: next.month, day: n - here } } else { Day { year, month, day: n } })
+    }
+    out
+}

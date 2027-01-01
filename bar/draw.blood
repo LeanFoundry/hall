@@ -114,13 +114,15 @@ fn draw_app(s: State, surface: i32, slot: core.layout.Slot, i: u64, m: core.metr
 
 /// Shows the finished panel above the part it belongs to, inside that monitor.
 fn place_panel(s: State, surface: i32, slot: core.layout.Slot, width: i64) needs { Host } {
+    place_at(s, surface, slot, width, panel_height(s, metrics(s, surface)))
+}
+
+fn place_at(s: State, surface: i32, slot: core.layout.Slot, width: i64, height: i64) needs { Host } {
     let info = s.bars[surface.to_u64()]
     let wanted = slot.x + slot.width / 2 - width / 2
     let last = info.width.to_i64() - width - 4
     let x = if wanted > last { last } else { wanted }
     let left: i64 = if x < 4 { 4 } else { x }
-    let m = metrics(s, surface)
-    let height = panel_height(s, m)
     Host.panel_show(info.x + left.to_i32(), info.y - height.to_i32() - 6)
 }
 
@@ -149,6 +151,7 @@ fn panel_height(s: State, m: core.metrics.Metrics) -> i64 {
             let rows = (s.hidden.len().to_i64() + 4) / 5
             core.metrics.px(36, scale) * rows + core.metrics.px(12, scale)
         }
+        _ => 0
     }
 }
 

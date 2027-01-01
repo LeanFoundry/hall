@@ -1,0 +1,23 @@
+namespace core.toast
+
+test "title, body and launch words" {
+    let t = parse("<toast launch=\"action=open&amp;id=7\" scenario='reminder'><visual><binding template=\"ToastGeneric\"><text>Mail</text><text hint-maxLines=\"1\">From Ann &amp; Bob</text><text>Hi &lt;3 &#x41;&#66;</text><text placement=\"attribution\">Via web</text></binding></visual><actions><action content=\"Yes\"/><text>no</text></actions></toast>")
+    assert t.title == "Mail"
+    assert t.body == "From Ann & Bob Hi <3 AB"
+    assert t.launch == "action=open&id=7"
+    assert !t.link
+}
+
+test "an address to open" {
+    let t = parse("<?xml version='1.0'?>\n<toast activationType=\"protocol\" launch='https://example.com/a?b=1&amp;c=2'><visual><binding><text id=\"1\">One</text></binding></visual></toast>")
+    assert t.link && t.launch == "https://example.com/a?b=1&c=2"
+    assert t.title == "One" && t.body == ""
+}
+
+test "broken text does no harm" {
+    assert parse("").title == ""
+    assert parse("<toast><text>A & B &unknown; &amp").title == "A & B &unknown; &amp"
+    assert plain("&#0;&#x110000;x") == "  x"
+    assert plain("&éééééé;") == "&éééééé;"
+    assert plain("&#233;") == "é"
+}
