@@ -26,7 +26,7 @@ fn on_shortcut(mut s: State, which: i32) needs { Host, std.sys.Env, std.sys.Fs }
     match keys[which.to_u64()].act {
         .Start => Host.search(2)
         .Search => Host.search(1)
-        .Menu => bar_menu(s, s.bars[0].x, s.bars[0].y)
+        .Menu => bar_menu(mut s, s.bars[0].x, s.bars[0].y)
         .Files => Host.launch(std.bytes.of_str("Hall.Files"), [])
         .Run => Host.launch(std.bytes.of_str("Hall.Run"), [])
         .Settings => Host.open(std.bytes.of_str("ms-settings:"), 0)
@@ -39,7 +39,7 @@ fn on_shortcut(mut s: State, which: i32) needs { Host, std.sys.Env, std.sys.Fs }
         .SnipAll => Host.launch(std.bytes.of_str("Hall.Snip whole"), [])
         .Clipboard => toggle_view(mut s, was, .Clipboard, 0)
         .Emoji => toggle_view(mut s, was, .Emoji, 0)
-        .Desktop => if !put_away(mut s) { bring_back(mut s) }
+        .Desktop => show_desktop(mut s)
         .Minimize => { let _ = put_away(mut s) }
         .Restore => bring_back(mut s)
         .App(i) => if i < s.buttons.len() { click(mut s, Spot { surface: 0, part: .App(i) }) }
@@ -82,6 +82,10 @@ fn area_of(p: BarInfo) -> core.snap.Area { core.snap.Area { x: p.x.to_i64(), y: 
 
 fn move_to(window: i64, a: core.snap.Area, how: i32) needs { Host } {
     Host.window_move(window, BarInfo { x: a.x.to_i32(), y: a.y.to_i32(), width: a.width.to_i32(), height: a.height.to_i32(), scale: how })
+}
+
+fn show_desktop(mut s: State) needs { Host } {
+    if !put_away(mut s) { bring_back(mut s) }
 }
 
 /// Minimizes every window. False when none was open.

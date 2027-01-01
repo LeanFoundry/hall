@@ -433,7 +433,7 @@ fn on_right(mut s: State, ev: Event, at: Option<Spot>) needs { Host, std.sys.Env
             return
         }
     }
-    bar_menu(s, x, info.y)
+    bar_menu(mut s, x, info.y)
 }
 
 fn app_menu(mut s: State, x: i32, y: i32, i: u64) needs { Host, std.sys.Env, std.sys.Fs } {
@@ -455,8 +455,8 @@ fn app_menu(mut s: State, x: i32, y: i32, i: u64) needs { Host, std.sys.Env, std
 
 const HEIGHTS: [i64; 6] = [24, 28, 36, 42, 48, 56]
 
-fn bar_menu(s: State, x: i32, y: i32) needs { Host } {
-    let items = "Search  (Alt+Space)\nTask Manager\nDisk usage\nSettings"
+fn bar_menu(mut s: State, x: i32, y: i32) needs { Host } {
+    let items = "Search  (Alt+Space)\nShow desktop\nTask Manager\nDisk usage\nSettings"
     let starts = s.live && Host.autostart(-1)
     let folders = s.live && Host.folders(-1)
     if s.live {
@@ -465,17 +465,17 @@ fn bar_menu(s: State, x: i32, y: i32) needs { Host } {
     }
     items.push(if s.live { "\n-\nQuit and show the Windows taskbar" } else { "\n-\nClose the preview" })
     let pick = Host.menu(x, y, std.bytes.of_str(items)).to_i64()
-    if pick == 0 { Host.search(1) } else if pick == 1 {
+    if pick == 0 { Host.search(1) } else if pick == 1 { show_desktop(mut s) } else if pick == 2 {
         Host.launch(std.bytes.of_str("Hall.Tasks"), [])
-    } else if pick == 2 {
-        Host.launch(std.bytes.of_str("Hall.Disk"), [])
     } else if pick == 3 {
+        Host.launch(std.bytes.of_str("Hall.Disk"), [])
+    } else if pick == 4 {
         Host.launch(std.bytes.of_str("Hall.Settings"), [])
-    } else if s.live && pick == 4 {
-        let _ = Host.autostart(if starts { 0 } else { 1 })
     } else if s.live && pick == 5 {
+        let _ = Host.autostart(if starts { 0 } else { 1 })
+    } else if s.live && pick == 6 {
         let _ = Host.folders(if folders { 0 } else { 1 })
-    } else if pick > 3 {
+    } else if pick > 4 {
         let _ = Host.close_running()
     }
 }

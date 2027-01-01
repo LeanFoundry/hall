@@ -58,7 +58,7 @@ Last, delete the folder with the program.
 
 ## Bar and settings
 
-Right-click an empty part of the bar for the settings and Quit. The settings window chooses the tray icons and the items (network, volume, battery, clock, power button) on the bar, its height (24 to 56 px), starting at sign-in, opening folders and the Windows key; the bar follows at once. `%APPDATA%\Hall\bar.txt` keeps the choices, `tray.txt` the programs that have shown a tray icon.
+Right-click an empty part of the bar for Show desktop, the settings and Quit. Show desktop puts all windows away, and brings them back the next time. The settings window chooses the tray icons and the items (network, volume, battery, clock, power button) on the bar, its height (24 to 56 px), starting at sign-in, opening folders and the Windows key; the bar follows at once. `%APPDATA%\Hall\bar.txt` keeps the choices, `tray.txt` the programs that have shown a tray icon.
 
 A click on a symbol opens its panel:
 
