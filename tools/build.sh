@@ -1,13 +1,12 @@
 #!/bin/sh
-# Builds build/winblood.exe from Git Bash on Windows. Needs the Blood compiler in WSL (see emit.sh) and GCC on PATH.
+# Builds build/winblood.exe from Git Bash on Windows. Needs WSL (see emit.sh; WSL_DISTRO names one that is not the default) and GCC on PATH.
 # Usage: tools/build.sh [c]     with "c", only the C files are compiled again
 set -eu
 cd "$(dirname "$0")/.."
 here=$(pwd -W)
 drive=$(printf %.1s "$here" | tr A-Z a-z)
-distro=${WSL_DISTRO:-docker}
 if [ "${1:-}" != c ]; then
-    MSYS_NO_PATHCONV=1 timeout 110 wsl.exe -d "$distro" -- sh "/mnt/$drive${here#?:}/tools/emit.sh"
+    MSYS_NO_PATHCONV=1 timeout 110 wsl.exe ${WSL_DISTRO:+-d "$WSL_DISTRO"} -- sh "/mnt/$drive${here#?:}/tools/emit.sh"
 fi
 mkdir -p build
 for f in host windows tray shell index search frame files tasks disk photo settings setup; do

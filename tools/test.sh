@@ -1,8 +1,8 @@
 #!/bin/sh
-# Runs inside WSL: tests the pure core. Usage: test.sh [filter]
+# Runs in Linux, as in WSL: tests the pure core. Usage: test.sh [filter]
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
-BLOOD=${BLOOD:-$HOME/.winblood/blood-0.0.29/blood}
+. "$here/tools/blood.sh"
 work=$HOME/.winblood/work
 rm -rf "$work/src"
 mkdir -p "$work/src"

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Runs inside WSL: turns the Blood code into Windows object files in build/obj.
+# Runs in Linux, as in WSL: turns the Blood code into Windows object files in build/obj.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
-BLOOD=${BLOOD:-$HOME/.winblood/blood-0.0.29/blood}
+. "$here/tools/blood.sh"
 work=$HOME/.winblood/work
 rm -rf "$work/src" "$work/ir" "$work/obj"
 mkdir -p "$work/src" "$work/obj"
