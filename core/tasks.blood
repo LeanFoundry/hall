@@ -1,0 +1,432 @@
+/// Task Manager's rules: which processes belong together, the order of its lists, where each part of its window lies, and its settings.
+namespace core.tasks
+
+/// `cpu` and `gpu` are tenths of a percent of the whole PC; `io` is bytes per second read and written.
+pub struct Proc {
+    pub pid: i64, pub parent: i64, pub started: i64, pub file: str, pub name: str
+    pub windowed: bool, pub system: bool
+    pub cpu: i64, pub memory: i64, pub io: i64, pub gpu: i64
+}
+
+/// Helpers that Windows starts for a program: they belong to it under another name.
+fn helper(file: str) -> bool { file == "conhost.exe" || file == "openconsole.exe" || file == "msedgewebview2.exe" }
+
+fn index_of(procs: [Proc], pid: i64) -> Option<u64> {
+    for i in 0..procs.len() { if procs[i].pid == pid { return .Some(i) } }
+    .None
+}
+
+fn has(list: [i64], n: i64) -> bool {
+    for v in list { if v == n { return true } }
+    false
+}
+
+/// For each process the first one of its group: itself, or the program that started it under the same name.
+pub fn roots(procs: [Proc]) -> Vec<u64> {
+    let up: Vec<u64> = []
+    for i in 0..procs.len() {
+        let p = procs[i]
+        let to = i
+        // Windows reuses numbers: a parent that started later is another program.
+        if index_of(procs, p.parent) is .Some(j) {
+            let over = procs[j]
+            if j != i && over.started <= p.started && (over.file == p.file || helper(p.file)) && over.file != "svchost.exe" && over.file != "explorer.exe" && over.file != "services.exe" { to = j }
+        }
+        up.push(to)
+    }
+    let out: Vec<u64> = []
+    for i in 0..procs.len() {
+        let at = i
+        // Bounded: two processes that started in the same instant could name each other.
+        for _ in 0..32 { if up[at] != at { at = up[at] } }
+        out.push(at)
+    }
+    out
+}
+
+@derive(Copy, Eq)
+pub enum Group { Apps, Background, Windows }
+
+@derive(Copy, Eq)
+pub enum Column { Name, Cpu, Memory, Io, Gpu }
+
+/// A row of the process list. `count` is 0 for a process inside an open group.
+@derive(Copy, Eq)
+pub enum Line {
+    Title(Group, u64)
+    One(u64, u64, bool)
+}
+
+pub struct Sum { pub first: u64, pub members: Vec<u64>, pub group: Group, pub cpu: i64, pub memory: i64, pub io: i64, pub gpu: i64 }
+
+pub fn sums(procs: [Proc]) -> Vec<Sum> {
+    let root = roots(procs)
+    let out: Vec<Sum> = []
+    let place: Vec<u64> = []
+    for i in 0..procs.len() {
+        place.push(out.len())
+        if root[i] == i { out.push(Sum { first: i, members: [], group: .Background, cpu: 0, memory: 0, io: 0, gpu: 0 }) }
+    }
+    for i in 0..procs.len() {
+        let p = procs[i]
+        let at = place[root[i]]
+        out[at].members.push(i)
+        out[at].cpu += p.cpu
+        out[at].memory += p.memory
+        out[at].io += p.io
+        out[at].gpu += p.gpu
+        if p.windowed { out[at].group = .Apps } else if p.system && out[at].group == .Background && root[i] == i { out[at].group = .Windows }
+    }
+    out
+}
+
+/// What a list is sorted by: the number first, then the name, both as the column asks.
+pub struct Key { pub number: i64, pub name: str }
+
+/// The places of `keys` in order. Equal numbers stay in order of name, whichever way the numbers go.
+pub fn order(keys: [Key], down: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let same = true
+    for i in 0..keys.len() {
+        out.push(i)
+        if keys[i].number != keys[0].number { same = false }
+    }
+    out.sort_by({ a, b =>
+        let by_number = if down { keys[b].number.cmp(keys[a].number) } else { keys[a].number.cmp(keys[b].number) }
+        let by_name = if down && same { keys[b].name.cmp(keys[a].name) } else { keys[a].name.cmp(keys[b].name) }
+        by_number.then(by_name).then(a.cmp(b))
+    })
+    out
+}
+
+fn number(column: Column, cpu: i64, memory: i64, io: i64, gpu: i64) -> i64 {
+    match column {
+        .Name => 0
+        .Cpu => cpu
+        .Memory => memory
+        .Io => io
+        .Gpu => gpu
+    }
+}
+
+/// True when every word of `query` is in the text. `query` is in small letters.
+pub fn matches(text: str, query: str) -> bool {
+    let low = text.lower()
+    for w in query.split(" ") { if w.len() > 0 && !low.contains(w) { return false } }
+    true
+}
+
+/// The process list: apps, background processes and Windows' own, each sorted. `open` has the first process of every group shown in full.
+/// A query shows the processes it finds one by one, without groups.
+pub fn lines(procs: [Proc], all: [Sum], open: [i64], column: Column, down: bool, query: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    if query.len() > 0 {
+        let keys: Vec<Key> = []
+        let found: Vec<u64> = []
+        for i in 0..procs.len() {
+            let p = procs[i]
+            if !matches("${p.name} ${p.file} ${p.pid}", query) { continue }
+            found.push(i)
+            keys.push(Key { number: number(column, p.cpu, p.memory, p.io, p.gpu), name: p.name.lower() })
+        }
+        for k in order(keys, down) { out.push(.One(found[k], 1, false)) }
+        return out
+    }
+    let groups: Vec<Group> = [.Apps, .Background, .Windows]
+    for g in groups {
+        let keys: Vec<Key> = []
+        let found: Vec<u64> = []
+        for i in 0..all.len() {
+            let s = all[i]
+            if s.group != g { continue }
+            found.push(i)
+            keys.push(Key { number: number(column, s.cpu, s.memory, s.io, s.gpu), name: procs[s.first].name.lower() })
+        }
+        if found.len() == 0 { continue }
+        out.push(.Title(g, found.len()))
+        for k in order(keys, down) {
+            let s = all[found[k]]
+            let shown = s.members.len() > 1 && has(open, procs[s.first].pid)
+            out.push(.One(s.first, s.members.len(), shown))
+            if !shown { continue }
+            let inner: Vec<Key> = []
+            for m in s.members { inner.push(Key { number: number(column, procs[m].cpu, procs[m].memory, procs[m].io, procs[m].gpu), name: procs[m].name.lower() }) }
+            for m in order(inner, down) { out.push(.One(s.members[m], 0, false)) }
+        }
+    }
+    out
+}
+
+/// The process and everything it started, the last ones first, so that nothing can start again what has already ended.
+pub fn tree(procs: [Proc], pid: i64) -> Vec<i64> {
+    let out: Vec<i64> = [pid]
+    let at: u64 = 0
+    while at < out.len() {
+        let started: i64 = 0
+        if index_of(procs, out[at]) is .Some(i) { started = procs[i].started }
+        for p in procs { if p.parent == out[at] && p.started >= started && !has(out, p.pid) { out.push(p.pid) } }
+        at += 1
+    }
+    out.reverse()
+    out
+}
+
+// ---------------------------------------------------------------- texts
+
+pub fn percent_text(tenths: i64) -> str { "${tenths / 10}.${tenths % 10}%" }
+
+/// In MB with one digit, as Windows' Task Manager shows memory, so that the numbers of a column compare at a glance.
+pub fn memory_text(bytes: i64) -> str {
+    let tenths = bytes * 10 / 1048576
+    "${thousands(tenths / 10)}.${tenths % 10} MB"
+}
+
+pub fn thousands(n: i64) -> str {
+    if n < 1000 { return "${n}" }
+    let rest = n % 1000
+    "${thousands(n / 1000)},${if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }}${rest}"
+}
+
+pub fn rate_text(bytes: i64) -> str { if bytes < 1000 { "0 KB/s" } else { "${core.files.size_text(bytes)}/s" } }
+
+/// Networks count in bits and in steps of 1000.
+pub fn bits_text(bytes: i64) -> str {
+    let bits = bytes * 8
+    if bits < 1000000 { return "${bits / 1000} Kbps" }
+    if bits < 1000000000 { return "${bits / 1000000}.${bits / 100000 % 10} Mbps" }
+    "${bits / 1000000000}.${bits / 100000000 % 10} Gbps"
+}
+
+fn two(n: i64) -> str { "${if n < 10 { "0" } else { "" }}${n}" }
+
+pub fn time_text(seconds: i64) -> str {
+    let days = seconds / 86400
+    "${if days > 0 { "${days}:" } else { "" }}${two(seconds / 3600 % 24)}:${two(seconds / 60 % 60)}:${two(seconds % 60)}"
+}
+
+/// How strongly a value colors its cell, 0 to 4: the busiest rows stand out at any size of list.
+pub fn heat(column: Column, value: i64, memory_total: i64) -> i64 {
+    let share = match column {
+        .Name => 0
+        .Memory => if memory_total > 0 { value * 1000 / memory_total } else { 0 }
+        .Io => value / 200000
+        _ => value
+    }
+    if share >= 250 { 4 } else if share >= 80 { 3 } else if share >= 20 { 2 } else if share >= 5 { 1 } else { 0 }
+}
+
+/// The top of a graph that grows with its values: 1, 2 or 5 times a power of ten, at least `least`.
+pub fn top_of(values: [i64], least: i64) -> i64 {
+    let most = least
+    for v in values { if v > most { most = v } }
+    let step: i64 = 1
+    while step * 10 <= most { step *= 10 }
+    if most <= step { step } else if most <= step * 2 { step * 2 } else if most <= step * 5 { step * 5 } else { step * 10 }
+}
+
+// ---------------------------------------------------------------- the window
+
+@derive(Copy, Eq)
+pub enum Page { Processes, Performance, Startup, Services, Details }
+
+pub const PAGES: i64 = 5
+
+pub fn page(i: i64) -> Page {
+    if i == 1 { .Performance } else if i == 2 { .Startup } else if i == 3 { .Services } else if i == 4 { .Details } else { .Processes }
+}
+
+/// `width` is for 100%. `right` columns hold numbers, which start with the largest.
+pub struct Head { pub title: str, pub width: i64, pub right: bool }
+
+/// The columns of a list. The first takes the room that is left.
+pub fn heads(p: Page) -> Vec<Head> {
+    match p {
+        .Processes => [
+            Head { title: "Name", width: 0, right: false }, Head { title: "CPU", width: 74, right: true }, Head { title: "Memory", width: 96, right: true }
+            Head { title: "I/O", width: 92, right: true }, Head { title: "GPU", width: 74, right: true }
+        ]
+        .Performance => []
+        .Startup => [
+            Head { title: "Name", width: 0, right: false }, Head { title: "Status", width: 90, right: false }
+            Head { title: "For", width: 90, right: false }, Head { title: "Command", width: 340, right: false }
+        ]
+        .Services => [
+            Head { title: "Name", width: 0, right: false }, Head { title: "Service", width: 190, right: false }
+            Head { title: "PID", width: 70, right: true }, Head { title: "Status", width: 90, right: false }, Head { title: "Starts", width: 110, right: false }
+        ]
+        .Details => [
+            Head { title: "Name", width: 0, right: false }, Head { title: "PID", width: 64, right: true }, Head { title: "CPU", width: 64, right: true }
+            Head { title: "Memory", width: 92, right: true }, Head { title: "Threads", width: 70, right: true }, Head { title: "Handles", width: 74, right: true }
+            Head { title: "User", width: 110, right: false }, Head { title: "Command line", width: 300, right: false }
+        ]
+    }
+}
+
+pub const LEAST_NAME: i64 = 190
+
+/// The widths in pixels for a list this wide. Columns that do not fit are left out, the last ones first.
+pub fn widths(heads: [Head], room: i64, scale: i64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if heads.len() == 0 { return out }
+    let least = px(LEAST_NAME, scale)
+    let used: i64 = 0
+    out.push(0)
+    for i in 1..heads.len() {
+        let w = px(heads[i].width, scale)
+        if used + w + least > room { break }
+        used += w
+        out.push(w)
+    }
+    out[0] = room - used
+    out
+}
+
+fn px(v: i64, scale: i64) -> i64 { core.metrics.px(v, scale) }
+
+@derive(Copy, Eq)
+pub enum Part {
+    Minimize, Maximize, Close, Filter, Page(i64), Run, End
+    Head(u64), Arrow(u64), Row(u64), Thumb, Track, List, Device(u64), Graph, Status
+}
+
+@derive(Copy)
+pub struct Box { pub part: Part, pub x: i64, pub y: i64, pub width: i64, pub height: i64 }
+
+pub const TOP: i64 = 34
+pub const TOOLS: i64 = 34
+pub const HEAD: i64 = 28
+pub const ROW: i64 = 24
+pub const STATUS: i64 = 22
+pub const SIDE: i64 = 148
+pub const SIDE_SMALL: i64 = 44
+pub const DEVICE: i64 = 54
+
+pub struct Content { pub page: Page, pub rows: u64, pub scroll: i64, pub devices: u64 }
+
+/// True when the page list shows names beside its symbols.
+pub fn named(width: i64, scale: i64) -> bool { width >= px(720, scale) }
+
+/// How many whole rows the list shows at once.
+pub fn visible(height: i64, scale: i64) -> i64 {
+    let n = (height - px(TOP + TOOLS + HEAD + STATUS, scale)) / px(ROW, scale)
+    if n < 1 { 1 } else { n }
+}
+
+/// The nearest scroll position that is allowed.
+pub fn held(scroll: i64, rows: u64, height: i64, scale: i64) -> i64 {
+    let most = rows.to_i64() - visible(height, scale)
+    let low = if scroll > most { most } else { scroll }
+    if low < 0 { 0 } else { low }
+}
+
+/// Every part of a window of this size in pixels. Small parts come before the ones they lie on.
+pub fn layout(width: i64, height: i64, scale: i64, c: Content) -> Vec<Box> {
+    let out: Vec<Box> = []
+    let top = px(TOP, scale)
+    let button = px(42, scale)
+    let kinds: Vec<Part> = [.Minimize, .Maximize, .Close]
+    for i in 0..3 { out.push(Box { part: kinds[i], x: width - button * (3 - i.to_i64()), y: 0, width: button, height: top }) }
+    let side = px(if named(width, scale) { SIDE } else { SIDE_SMALL }, scale)
+    for i in 0..PAGES { out.push(Box { part: .Page(i), x: 0, y: top + px(34, scale) * i, width: side, height: px(34, scale) }) }
+    let foot = px(STATUS, scale)
+    let room = width - side
+    out.push(Box { part: .Status, x: 0, y: height - foot, width, height: foot })
+    if c.page == .Performance {
+        let list = px(if width >= px(620, scale) { 190 } else { 120 }, scale)
+        // In a low window the devices move closer together, so that none is out of reach.
+        let high = px(DEVICE, scale)
+        let free = height - foot - top
+        if c.devices > 0 && high * c.devices.to_i64() > free { high = free / c.devices.to_i64() }
+        for i in 0..c.devices {
+            let y = top + high * i.to_i64()
+            out.push(Box { part: .Device(i), x: side, y, width: list, height: high })
+        }
+        out.push(Box { part: .Graph, x: side + list, y: top, width: room - list, height: height - top - foot })
+        return out
+    }
+    let tools = px(TOOLS, scale)
+    let filter = px(if room < px(460, scale) { 130 } else { 200 }, scale)
+    out.push(Box { part: .Filter, x: side, y: top, width: filter, height: tools })
+    let wide = px(108, scale)
+    out.push(Box { part: .End, x: width - wide, y: top, width: wide, height: tools })
+    out.push(Box { part: .Run, x: width - wide * 2, y: top, width: wide, height: tools })
+
+    let y = top + tools
+    let bar = px(12, scale)
+    let sizes = widths(heads(c.page), room - bar, scale)
+    let x = side
+    for i in 0..sizes.len() {
+        out.push(Box { part: .Head(i), x, y, width: sizes[i], height: px(HEAD, scale) })
+        x += sizes[i]
+    }
+    let body = y + px(HEAD, scale)
+    let row = px(ROW, scale)
+    let shown = visible(height, scale)
+    for i in 0..shown {
+        let at = i + c.scroll
+        if at >= c.rows.to_i64() || body + row * (i + 1) > height - foot { break }
+        if c.page == .Processes { out.push(Box { part: .Arrow(at.to_u64()), x: side, y: body + row * i, width: px(26, scale), height: row }) }
+        out.push(Box { part: .Row(at.to_u64()), x: side, y: body + row * i, width: room - bar, height: row })
+    }
+    let track = height - foot - body
+    if c.rows.to_i64() > shown && track > 0 {
+        let natural = track * shown / c.rows.to_i64()
+        let least = px(28, scale)
+        let long = if natural < least && track > least { least } else { natural }
+        out.push(Box { part: .Thumb, x: width - bar, y: body + (track - long) * c.scroll / (c.rows.to_i64() - shown), width: bar, height: long })
+        out.push(Box { part: .Track, x: width - bar, y: body, width: bar, height: track })
+    }
+    out.push(Box { part: .List, x: side, y: body, width: room, height: if track > 0 { track } else { 0 } })
+    out
+}
+
+/// The scroll position for the thumb's upper edge at `y` inside the track.
+pub fn scrolled(y: i64, track: i64, thumb: i64, rows: u64, shown: i64) -> i64 {
+    let free = track - thumb
+    if free <= 0 { return 0 }
+    (y * (rows.to_i64() - shown) + free / 2) / free
+}
+
+pub fn hit(boxes: [Box], x: i64, y: i64) -> Option<Part> {
+    for b in boxes { if x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height { return .Some(b.part) } }
+    .None
+}
+
+pub fn find(boxes: [Box], part: Part) -> Option<Box> {
+    for b in boxes { if b.part == part { return .Some(b) } }
+    .None
+}
+
+// ---------------------------------------------------------------- settings: %APPDATA%\WinBlood\tasks.txt
+
+@derive(Copy, Eq)
+pub struct Sort { pub column: u64, pub down: bool }
+
+pub struct Settings { pub window: Option<core.files.Place>, pub page: i64, pub sorts: Vec<Sort> }
+
+/// Unknown lines are ignored. The busiest programs come first until the user chooses otherwise.
+pub fn parse(text: str) -> Settings {
+    let s = Settings { window: core.files.parse(text).window, page: 0, sorts: [] }
+    for i in 0..PAGES { s.sorts.push(if i == 0 { Sort { column: 1, down: true } } else { Sort { column: 0, down: false } }) }
+    for raw in text.split("\n") {
+        let n: Vec<i64> = []
+        let line = raw.trim()
+        if line.starts_with("page=") {
+            let p = std.num.parse_i64(line[5..line.len()]) ?? 0
+            if p >= 0 && p < PAGES { s.page = p }
+        }
+        if !line.starts_with("sort=") { continue }
+        for p in line[5..line.len()].clone().split(" ") { n.push(std.num.parse_i64(p) ?? -1) }
+        if n.len() == 3 && n[0] >= 0 && n[0] < PAGES && n[1] >= 0 && n[1] < heads(page(n[0])).len().to_i64() {
+            s.sorts[n[0].to_u64()] = Sort { column: n[1].to_u64(), down: n[2] == 1 }
+        }
+    }
+    s
+}
+
+pub fn show(s: Settings) -> str {
+    let out = core.files.show(core.files.Settings { pins: [], window: s.window })
+    out.push("page=${s.page}\n")
+    for i in 0..s.sorts.len() { out.push("sort=${i} ${s.sorts[i].column} ${if s.sorts[i].down { "1" } else { "0" }}\n") }
+    out
+}

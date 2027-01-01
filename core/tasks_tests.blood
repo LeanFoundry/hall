@@ -1,0 +1,172 @@
+namespace core.tasks
+
+fn proc(pid: i64, parent: i64, file: str, cpu: i64) -> Proc {
+    Proc { pid, parent, started: pid, file: file.clone(), name: file.clone(), windowed: false, system: false, cpu, memory: cpu * 1000, io: 0, gpu: 0 }
+}
+
+/// A browser of three processes, a console program with its helper, and two of Windows.
+fn sample() -> Vec<Proc> {
+    let out: Vec<Proc> = [
+        proc(4, 0, "system", 5), proc(10, 4, "explorer.exe", 1), proc(20, 10, "chrome.exe", 10), proc(21, 20, "chrome.exe", 30)
+        proc(22, 21, "chrome.exe", 5), proc(30, 10, "cmd.exe", 0), proc(31, 30, "conhost.exe", 2), proc(40, 10, "editor.exe", 90)
+    ]
+    out[0].system = true
+    out[2].windowed = true
+    out
+}
+
+test "processes of one program are one group" {
+    let r = roots(sample())
+    assert r[2] == 2
+    assert r[3] == 2
+    assert r[4] == 2
+    assert r[6] == 5
+    assert r[7] == 7
+}
+
+test "a number used again does not make a parent" {
+    let p: Vec<Proc> = [proc(50, 20, "a.exe", 0), proc(20, 1, "a.exe", 0)]
+    p[1].started = 99
+    assert roots(p)[0] == 0
+}
+
+test "two processes that name each other end" {
+    let p: Vec<Proc> = [proc(1, 2, "a.exe", 0), proc(2, 1, "a.exe", 0)]
+    p[0].started = 5
+    p[1].started = 5
+    assert roots(p).len() == 2
+}
+
+test "a group adds up, and a window makes it an app" {
+    let all = sums(sample())
+    assert all.len() == 5
+    assert all[0].group == .Windows
+    assert all[2].group == .Apps
+    assert all[2].cpu == 45
+    assert all[2].members.len() == 3
+    assert all[3].group == .Background
+}
+
+test "the list: groups in order, busiest first" {
+    let p = sample()
+    let all = sums(p)
+    let l = lines(p, all, [], .Cpu, true, "")
+    assert l[0] == .Title(.Apps, 1)
+    assert l[1] == .One(2, 3, false)
+    assert l[2] == .Title(.Background, 3)
+    assert l[3] == .One(7, 1, false)
+    assert l[4] == .One(5, 2, false)
+    assert l[6] == .Title(.Windows, 1)
+    assert l.len() == 8
+}
+
+test "an open group shows its processes in the same order" {
+    let p = sample()
+    let l = lines(p, sums(p), [20], .Cpu, true, "")
+    assert l[1] == .One(2, 3, true)
+    assert l[2] == .One(3, 0, false)
+    assert l[3] == .One(2, 0, false)
+    assert l[4] == .One(4, 0, false)
+}
+
+test "a query finds names and numbers" {
+    let p = sample()
+    assert lines(p, sums(p), [], .Cpu, true, "chrome").len() == 3
+    assert lines(p, sums(p), [], .Cpu, true, "chrome 21") == [.One(3, 1, false)]
+    assert lines(p, sums(p), [], .Cpu, true, "nothing").len() == 0
+}
+
+test "equal numbers stay in order of name both ways" {
+    let keys: Vec<Key> = [Key { number: 1, name: "b" }, Key { number: 1, name: "a" }, Key { number: 2, name: "c" }]
+    assert order(keys, true) == [2, 1, 0]
+    assert order(keys, false) == [1, 0, 2]
+    let names: Vec<Key> = [Key { number: 0, name: "b" }, Key { number: 0, name: "a" }]
+    assert order(names, false) == [1, 0]
+    assert order(names, true) == [0, 1]
+}
+
+test "a tree ends from its leaves" {
+    assert tree(sample(), 20) == [22, 21, 20]
+    assert tree(sample(), 40) == [40]
+}
+
+test "texts" {
+    assert percent_text(0) == "0.0%"
+    assert percent_text(1000) == "100.0%"
+    assert memory_text(1572864) == "1.5 MB"
+    assert memory_text(2147483648) == "2,048.0 MB"
+    assert thousands(1000007) == "1,000,007"
+    assert rate_text(10) == "0 KB/s"
+    assert rate_text(1048576) == "1.00 MB/s"
+    assert bits_text(125000) == "1.0 Mbps"
+    assert bits_text(125) == "1 Kbps"
+    assert time_text(59) == "00:00:59"
+    assert time_text(90061) == "1:01:01:01"
+}
+
+test "only large shares are colored" {
+    assert heat(.Cpu, 0, 0) == 0
+    assert heat(.Cpu, 300, 0) == 4
+    assert heat(.Memory, 100, 1000) == 3
+    assert heat(.Memory, 100, 0) == 0
+    assert heat(.Name, 100, 100) == 0
+}
+
+test "a graph's top is a round number" {
+    assert top_of([], 100) == 100
+    assert top_of([130], 100) == 200
+    assert top_of([300, 20], 100) == 500
+    assert top_of([700], 100) == 1000
+}
+
+test "parts stay in the window and rows do not overlap the status line" {
+    let scales: Vec<i64> = [100, 125, 150, 200]
+    let sizes: Vec<i64> = [460, 720, 1000, 2400]
+    for scale in scales {
+        for w in sizes {
+            for p in 0..PAGES {
+                let width = w * scale / 100
+                let height = 400 * scale / 100
+                let scroll = held(9999, 300, height, scale)
+                let boxes = layout(width, height, scale, Content { page: page(p), rows: 300, scroll, devices: 12 })
+                let status = find(boxes, .Status) ?? boxes[0]
+                for b in boxes {
+                    assert b.x >= 0 && b.y >= 0 && b.width >= 0 && b.height >= 0
+                    assert b.x + b.width <= width && b.y + b.height <= height
+                    if b.part is .Row(_) { assert b.y + b.height <= status.y }
+                }
+                // The last row can be reached.
+                if p != 1 { assert find(boxes, .Row(299)) is .Some(_) } else { assert find(boxes, .Device(11)) is .Some(_) }
+            }
+        }
+    }
+}
+
+test "dragging the thumb reaches both ends" {
+    assert scrolled(0, 300, 30, 100, 10) == 0
+    assert scrolled(270, 300, 30, 100, 10) == 90
+    assert scrolled(5, 30, 30, 100, 10) == 0
+}
+
+test "columns that do not fit are left out" {
+    let all = widths(heads(.Details), 1200, 100)
+    assert all.len() == 8
+    let few = widths(heads(.Details), 400, 100)
+    assert few.len() == 3
+    assert few[0] + few[1] + few[2] == 400
+}
+
+test "settings read back as written" {
+    let s = parse("")
+    assert s.page == 0
+    assert s.sorts[0] == Sort { column: 1, down: true }
+    s.page = 3
+    s.sorts[4] = Sort { column: 2, down: true }
+    s.window = .Some(core.files.Place { x: 1, y: 2, width: 900, height: 600, full: false })
+    let back = parse(show(s))
+    assert back.page == 3
+    assert back.sorts[4] == s.sorts[4]
+    assert back.window == s.window
+    assert parse("page=9\nsort=0 77 1").page == 0
+    assert parse("page=9\nsort=0 77 1").sorts[0].column == 1
+}
