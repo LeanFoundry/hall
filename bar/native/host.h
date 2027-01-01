@@ -33,6 +33,8 @@ typedef struct {
     HWND cover;   // the full-screen window that hides this bar
 } Bar;
 
+typedef struct { int32_t x, y, width, height, scale; } BarInfo;
+
 enum {
     EV_TICK, EV_QUIT, EV_WINDOWS, EV_TRAY, EV_SCREEN, EV_MOVE, EV_LEAVE, EV_DOWN, EV_UP, EV_RIGHT, EV_MIDDLE, EV_WHEEL, EV_FLASH,
     EV_HOTKEY, EV_TEXT, EV_KEY, EV_BLUR, EV_READY, EV_PLACE, EV_SIZE, EV_ENTER, EV_PICK, EV_GO
@@ -55,6 +57,22 @@ void yield(void);
 void process_path(DWORD pid, wchar_t *out, DWORD cap);
 
 int32_t wb_menu(int32_t x, int32_t y, const uint8_t *text, size_t len);
+
+// frame.c
+enum { CONTROL = 1, SHIFT = 2, ALT = 4 };
+typedef struct {
+    const wchar_t *class, *id; // `id` keeps its buttons on the bar apart from the other windows of this program
+    int icon;                  // SHSTOCKICONID
+    int width, height, least_width, least_height;
+    bool (*before)(MSG *);     // these three return true when the message is dealt with
+    bool (*message)(UINT, WPARAM, LPARAM);
+    bool (*field)(int which, UINT, WPARAM);
+} Frame;
+extern HWND window, fields[2];
+void frame_make(const Frame *what, const BarInfo *at);
+void frame_open(bool full);
+void wb_frame_do(int32_t what);
+bool field_has_keys(void);
 
 // shell.c
 HWND explorer_taskbar(void);

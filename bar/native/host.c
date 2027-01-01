@@ -8,7 +8,6 @@
 #include <math.h>
 
 typedef struct { int32_t kind, surface, x, y; int64_t data; } Event;
-typedef struct { int32_t x, y, width, height, scale; } BarInfo;
 typedef struct { int32_t light; uint32_t accent; } Theme;
 
 Surface surfaces[SURFACES];

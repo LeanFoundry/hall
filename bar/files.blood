@@ -86,7 +86,7 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
         if ev.kind == EV_QUIT { break }
         on_files(mut s, ev)
     }
-    Host.files_place(mut at)
+    Host.frame_place(mut at)
     save_files(mut s, at)
 }
 
@@ -150,7 +150,7 @@ fn show_tab(mut s: Files, i: u64) needs { Host } {
 
 fn close_tab(mut s: Files, i: u64) needs { Host } {
     if s.tabs.len() == 1 {
-        Host.files_do(2)
+        Host.frame_do(2)
         return
     }
     let next = core.files.after_close(s.current, i, s.tabs.len())
@@ -301,7 +301,7 @@ fn on_field(mut s: Files, ev: Event) needs { Host } {
 fn type_address(mut s: Files) needs { Host } {
     s.typing = true
     arrange(mut s)
-    Host.files_edit(0, std.bytes.of_str(s.tabs[s.current].at))
+    Host.frame_edit(0, std.bytes.of_str(s.tabs[s.current].at))
 }
 
 fn on_files_key(mut s: Files, key: i32, held: i64) needs { Host } {
@@ -327,7 +327,7 @@ fn on_files_key(mut s: Files, key: i32, held: i64) needs { Host } {
     } else if key == 0x4C || key == 0x73 {
         type_address(mut s)
     } else if key == 0x46 || key == 0x45 {
-        Host.files_edit(1, [])
+        Host.frame_edit(1, [])
     } else if key == 0x74 {
         Host.files_do(3)
     } else if key == 8 {
@@ -343,9 +343,9 @@ fn on_part(mut s: Files, part: core.files.Part) needs { Host } {
     match part {
         .CloseTab(i) => close_tab(mut s, i)
         .NewTab => { let _ = open_tab(mut s, HOME) }
-        .Minimize => Host.files_do(0)
-        .Maximize => Host.files_do(1)
-        .Close => Host.files_do(2)
+        .Minimize => Host.frame_do(0)
+        .Maximize => Host.frame_do(1)
+        .Close => Host.frame_do(2)
         .Back => travel(mut s, .Back)
         .Ahead => travel(mut s, .Ahead)
         .Up => up(mut s)
@@ -360,7 +360,7 @@ fn on_part(mut s: Files, part: core.files.Part) needs { Host } {
         .Address => type_address(mut s)
         .NewFolder => Host.files_do(4)
         .View => view_menu(mut s)
-        .Filter => Host.files_edit(1, [])
+        .Filter => Host.frame_edit(1, [])
         .Place(i) => {
             let place = s.places[i].place.clone()
             go(mut s, place, .New)
@@ -378,14 +378,14 @@ fn view_menu(mut s: Files) needs { Host } {
         items.push("${if i.to_i32() == now { "*" } else { "" }}${names[i]}")
     }
     let .Some(b) = core.files.find(s.boxes, .View) else { return }
-    let pick = Host.files_menu(b.x.to_i32(), (b.y + b.height).to_i32(), std.bytes.of_str(items))
+    let pick = Host.frame_menu(b.x.to_i32(), (b.y + b.height).to_i32(), std.bytes.of_str(items))
     if pick >= 0 { Host.files_do(10 + pick) }
 }
 
 fn on_files_right(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
     let .Some(part) = core.files.hit(s.boxes, ev.x.to_i64(), ev.y.to_i64()) else { return }
     if part is .Tab(i) {
-        let pick = Host.files_menu(ev.x, ev.y, std.bytes.of_str("Duplicate tab\n${if s.tabs.len() == 1 { "~" } else { "" }}Close other tabs\nClose tab"))
+        let pick = Host.frame_menu(ev.x, ev.y, std.bytes.of_str("Duplicate tab\n${if s.tabs.len() == 1 { "~" } else { "" }}Close other tabs\nClose tab"))
         if pick == 0 {
             let place = s.tabs[i].at.clone()
             let _ = open_tab(mut s, place)
@@ -408,7 +408,7 @@ fn on_files_right(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs
     let pinned = s.settings.pins.contains(place)
     let first = if row is .Some(_) { "Open in new tab\nOpen in new window\n-\n" } else { "" }
     let change = if pinned { "Unpin" } else if row is .Some(_) { "Pin" } else { "Pin this folder" }
-    let pick = Host.files_menu(ev.x, ev.y, std.bytes.of_str("${first}${change}"))
+    let pick = Host.frame_menu(ev.x, ev.y, std.bytes.of_str("${first}${change}"))
     if row is .Some(_) {
         if pick == 0 { let _ = open_tab(mut s, place) }
         if pick == 1 { Host.files_window(std.bytes.of_str(place)) }
@@ -447,7 +447,7 @@ fn arrange(mut s: Files) needs { Host } {
     if core.files.find(s.boxes, .NewTab) is .Some(plus) {
         if core.files.find(s.boxes, .Minimize) is .Some(small) {
             if core.files.find(s.boxes, .Maximize) is .Some(big) {
-                Host.files_caption((plus.x + plus.width).to_i32(), small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32())
+                Host.frame_caption((plus.x + plus.width).to_i32(), small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32())
             }
         }
     }
@@ -455,13 +455,13 @@ fn arrange(mut s: Files) needs { Host } {
     let size = d(s, 12)
     let high = d(s, 18)
     if core.files.find(s.boxes, .Filter) is .Some(b) {
-        Host.files_field(1, (b.x + d(s, 28)).to_i32(), (b.y + (b.height - high) / 2).to_i32(), (b.width - d(s, 42)).to_i32(), high.to_i32(), size.to_i32(), c.text, field_color(s))
+        Host.frame_field(1, (b.x + d(s, 28)).to_i32(), (b.y + (b.height - high) / 2).to_i32(), (b.width - d(s, 42)).to_i32(), high.to_i32(), size.to_i32(), c.text, field_color(s))
     }
     if core.files.find(s.boxes, .Address) is .Some(b) {
         let w = if s.typing { b.width - d(s, 20) } else { 0 }
-        Host.files_field(0, (b.x + d(s, 10)).to_i32(), (b.y + (b.height - high) / 2).to_i32(), w.to_i32(), high.to_i32(), size.to_i32(), c.text, field_color(s))
+        Host.frame_field(0, (b.x + d(s, 10)).to_i32(), (b.y + (b.height - high) / 2).to_i32(), w.to_i32(), high.to_i32(), size.to_i32(), c.text, field_color(s))
     }
-    if s.tabs.len() > 0 { Host.files_title(std.bytes.of_str(s.tabs[s.current].name), s.theme.light != 0) }
+    if s.tabs.len() > 0 { Host.frame_title(std.bytes.of_str(s.tabs[s.current].name), s.theme.light != 0) }
     draw_files(mut s)
 }
 
@@ -493,7 +493,7 @@ fn draw_files(mut s: Files) needs { Host } {
             }
             .NewTab => button(s, c, b, hot, small, 0xE710, true)
             .Minimize => caption(s, c, b, hot, 0xE921)
-            .Maximize => caption(s, c, b, hot, if Host.files_full() { 0xE923 } else { 0xE922 })
+            .Maximize => caption(s, c, b, hot, if Host.frame_full() { 0xE923 } else { 0xE922 })
             .Close => {
                 if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, 0xFFC42B1C) }
                 symbol(PANEL, b.x, b.y, b.width, b.height, small, if hot { 0xFFFFFFFF } else { c.text }, 0xE8BB)

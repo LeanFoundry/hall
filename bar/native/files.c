@@ -15,7 +15,7 @@
 #define FILES_CLASS L"WinBloodFiles"
 #endif
 
-enum { ADDRESS, FILTER_FIELD, FILTER_TIMER = 1, CONTROL = 1, SHIFT = 2, ALT = 4 };
+enum { ADDRESS, FILTER_FIELD, FILTER_TIMER = 1 };
 
 // One tab. Lives until the program ends, because the view may still hold one of its interfaces.
 typedef struct View {
@@ -31,15 +31,9 @@ typedef struct View {
 } View;
 
 typedef struct { int32_t items, selected; int64_t size; int32_t sized; } Selection;
-typedef struct { int32_t x, y, width, height, scale; } BarInfo;
 
-static HWND window, fields[2];
-static WNDPROC field_before[2];
-static HFONT field_font;
-static HBRUSH field_brush;
-static COLORREF field_color, field_back;
 static View *views, *current;
-static RECT list, drag, maximize;
+static RECT list;
 static wchar_t entered[32768];
 
 // ---------------------------------------------------------------- the view's questions
@@ -151,7 +145,6 @@ static HRESULT STDMETHODCALLTYPE dialog_include(ICommDlgBrowser *me, IShellView 
 static HRESULT STDMETHODCALLTYPE nav_pending(IExplorerBrowserEvents *, PCIDLIST_ABSOLUTE) { return S_OK; }
 static HRESULT STDMETHODCALLTYPE nav_created(IExplorerBrowserEvents *, IShellView *) { return S_OK; }
 
-static bool field_has_keys(void) { HWND f = GetFocus(); return f && (f == fields[0] || f == fields[1]); }
 
 static void focus_list(void) {
     IShellView *v = view_as(current, &IID_IShellView);
@@ -457,11 +450,8 @@ static void new_folder(void) {
     IShellView_Release(v);
 }
 
-// 0 minimize, 1 maximize or back, 2 close, 3 refresh, 4 new folder, 5 keyboard to the list, 10 and up: the views of wb_files_view.
+// 3 refresh, 4 new folder, 5 keyboard to the list, 10 and up: the views of wb_files_view.
 void wb_files_do(int32_t what) {
-    if (what == 0) ShowWindow(window, SW_MINIMIZE);
-    if (what == 1) ShowWindow(window, IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE);
-    if (what == 2) PostMessageW(window, WM_CLOSE, 0, 0);
     if (what == 3) {
         IShellView *v = view_as(current, &IID_IShellView);
         if (v) { IShellView_Refresh(v); IShellView_Release(v); }
@@ -477,43 +467,11 @@ void wb_files_do(int32_t what) {
 
 // ---------------------------------------------------------------- the two text fields
 
-static LRESULT CALLBACK field_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
-    int which = h == fields[FILTER_FIELD];
-    if (m == WM_KEYDOWN && (wp == VK_RETURN || wp == VK_ESCAPE)) { emit(EV_GO, PANEL, which, wp == VK_RETURN, 0); return 0; }
-    if (m == WM_KEYDOWN && wp == VK_DOWN && which) { focus_list(); return 0; }
-    if (m == WM_CHAR && (wp == '\r' || wp == '\n' || wp == 27 || wp == 127)) return 0;
-    if (m == WM_KILLFOCUS && !which) emit(EV_GO, PANEL, ADDRESS, 0, 0);
-    return CallWindowProcW(field_before[which], h, m, wp, lp);
-}
-
-// `w` 0 hides it. The colors are 0xFFRRGGBB.
-void wb_files_field(int32_t which, int32_t x, int32_t y, int32_t w, int32_t h, int32_t size, uint32_t color, uint32_t back) {
-    if (!w) { ShowWindow(fields[which], SW_HIDE); return; }
-    static int made;
-    if (made != size) {
-        HFONT old = field_font;
-        made = size;
-        field_font = CreateFontW(-size, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-        for (int i = 0; i < 2; i++) SendMessageW(fields[i], WM_SETFONT, (WPARAM)field_font, TRUE);
-        if (old) DeleteObject(old);
-    }
-    if (!field_brush || field_back != gdi(back)) {
-        HBRUSH old = field_brush;
-        field_back = gdi(back);
-        field_brush = CreateSolidBrush(field_back);
-        if (old) DeleteObject(old);
-    }
-    field_color = gdi(color);
-    SetWindowPos(fields[which], HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-}
-
-// Puts the keyboard in a field, with all of its text marked.
-void wb_files_edit(int32_t which, const uint8_t *text, size_t len) {
-    static wchar_t t[32768];
-    widen(text, len, t, 32768);
-    if (which == ADDRESS) SetWindowTextW(fields[ADDRESS], t);
-    SetFocus(fields[which]);
-    SendMessageW(fields[which], EM_SETSEL, 0, -1);
+// What a field does besides editing. True: the message is dealt with.
+static bool field_message(int which, UINT m, WPARAM wp) {
+    if (m == WM_KEYDOWN && wp == VK_DOWN && which == FILTER_FIELD) { focus_list(); return true; }
+    if (m == WM_KILLFOCUS && which == ADDRESS) emit(EV_GO, PANEL, ADDRESS, 0, 0);
+    return false;
 }
 
 static void apply_filter(void) {
@@ -574,159 +532,31 @@ static bool before(MSG *m) {
 
 // ---------------------------------------------------------------- the window
 
-static int scale(void) { return (int)GetDpiForWindow(window) * 100 / 96; }
-
-static void tell_size(void) {
-    RECT r;
-    GetClientRect(window, &r);
-    if (r.right > 0 && r.bottom > 0) emit(EV_SIZE, PANEL, r.right, r.bottom, scale());
-    yield(); // Windows runs its own loop while the edge is dragged; the picture must follow
+static bool message(UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_SETFOCUS) { focus_list(); return true; }
+    if (m == WM_TIMER && wp == FILTER_TIMER) { apply_filter(); return true; }
+    if (m == WM_COMMAND && HIWORD(wp) == EN_CHANGE && (HWND)lp == fields[FILTER_FIELD]) { SetTimer(window, FILTER_TIMER, 200, nullptr); return true; }
+    return false;
 }
 
-static LRESULT CALLBACK files_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
-    POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-    switch (m) {
-    case WM_NCCALCSIZE: {
-        if (!wp) break;
-        RECT *r = &((NCCALCSIZE_PARAMS *)lp)->rgrc[0];
-        LONG top = r->top;
-        DefWindowProcW(h, m, wp, lp);
-        UINT dpi = GetDpiForWindow(h);
-        r->top = top + (IsZoomed(h) ? GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) : 0);
-        return 0;
-    }
-    case WM_NCHITTEST: {
-        LRESULT at = DefWindowProcW(h, m, wp, lp);
-        if (at != HTCLIENT) return at;
-        ScreenToClient(h, &p);
-        if (!IsZoomed(h) && p.y < 4 * scale() / 100) return HTTOP;
-        if (PtInRect(&maximize, p)) return HTMAXBUTTON; // shows the snap layouts of Windows 11
-        return PtInRect(&drag, p) ? HTCAPTION : HTCLIENT;
-    }
-    case WM_NCMOUSEMOVE:
-        if (wp == HTMAXBUTTON) {
-            TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE | TME_NONCLIENT, h, 0 };
-            TrackMouseEvent(&t);
-            emit(EV_MOVE, PANEL, maximize.left + 1, maximize.top + 1, 0);
-        } else emit(EV_LEAVE, PANEL, 0, 0, 0);
-        break;
-    case WM_NCMOUSELEAVE: emit(EV_LEAVE, PANEL, 0, 0, 0); break;
-    case WM_NCLBUTTONDOWN: if (wp == HTMAXBUTTON) return 0; break;
-    case WM_NCLBUTTONUP: if (wp == HTMAXBUTTON) { wb_files_do(1); return 0; } break;
-    case WM_MOUSEACTIVATE: return DefWindowProcW(h, m, wp, lp);
-    case WM_SETFOCUS: focus_list(); return 0;
-    case WM_SIZE: if (wp != SIZE_MINIMIZED) tell_size(); return 0;
-    case WM_DPICHANGED: {
-        RECT *r = (RECT *)lp;
-        SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        tell_size();
-        return 0;
-    }
-    case WM_GETMINMAXINFO: {
-        MINMAXINFO *i = (MINMAXINFO *)lp;
-        i->ptMinTrackSize = (POINT){ 480 * scale() / 100, 260 * scale() / 100 };
-        return 0;
-    }
-    case WM_SETTINGCHANGE: if (lp && !wcscmp((wchar_t *)lp, L"ImmersiveColorSet")) tell_size(); break;
-    case WM_TIMER: if (wp == FILTER_TIMER) apply_filter(); return 0;
-    case WM_COMMAND:
-        if (HIWORD(wp) == EN_CHANGE && (HWND)lp == fields[FILTER_FIELD]) SetTimer(h, FILTER_TIMER, 200, nullptr);
-        return 0;
-    case WM_CTLCOLOREDIT:
-        SetTextColor((HDC)wp, field_color);
-        SetBkColor((HDC)wp, field_back);
-        return (LRESULT)field_brush;
-    }
-    return bar_proc(h, m, wp, lp);
-}
-
-static bool near_monitor(BarInfo at) {
-    RECT r = { at.x, at.y, at.x + at.width, at.y + at.height };
-    return MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr;
-}
-
-// Makes the window without showing it. `at` with width 0 lets Windows choose; its `scale` is 1 for a maximized window.
+// See frame_make.
 void wb_files_start(const BarInfo *at) {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    OleInitialize(nullptr);
-    SetCurrentProcessExplicitAppUserModelID(L"WinBlood.Files");
     dark_menus();
-    HINSTANCE self = GetModuleHandleW(nullptr);
-    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = files_proc, .hInstance = self, .hCursor = LoadCursorW(nullptr, IDC_ARROW), .lpszClassName = FILES_CLASS });
-    BarInfo place = at->width > 0 && near_monitor(*at) ? *at : (BarInfo){ CW_USEDEFAULT, CW_USEDEFAULT, 1000, 640, 0 };
-    // Not exactly on top of a window that is open already.
-    for (HWND o = nullptr; place.x != CW_USEDEFAULT && (o = FindWindowExW(nullptr, o, FILES_CLASS, nullptr));) {
-        RECT r;
-        GetWindowRect(o, &r);
-        if (r.left == place.x && r.top == place.y) { place.x += 28; place.y += 28; o = nullptr; }
-    }
-    window = CreateWindowExW(0, FILES_CLASS, L"Files", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, place.x, place.y, place.width, place.height, nullptr, nullptr, self, nullptr);
-    if (!window) ExitProcess(3);
-    surfaces[PANEL].hwnd = window;
-    SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); // drops the title bar of Windows
-    for (int i = 0; i < 2; i++) {
-        fields[i] = CreateWindowExW(0, L"EDIT", nullptr, WS_CHILD | WS_CLIPSIBLINGS | ES_AUTOHSCROLL, 0, 0, 0, 0, window, nullptr, self, nullptr);
-        if (!fields[i]) ExitProcess(3);
-        field_before[i] = (WNDPROC)SetWindowLongPtrW(fields[i], GWLP_WNDPROC, (LONG_PTR)field_proc);
-    }
+    frame_make(&(Frame){ FILES_CLASS, L"WinBlood.Files", SIID_FOLDER, 1000, 640, 480, 260, before, message, field_message }, at);
     SendMessageW(fields[ADDRESS], EM_SETLIMITTEXT, 32000, 0);
-    SendMessageW(fields[FILTER_FIELD], EM_SETLIMITTEXT, 190, 0);
     SendMessageW(fields[FILTER_FIELD], EM_SETCUEBANNER, TRUE, (LPARAM)L"Filter");
     SHAutoComplete(fields[ADDRESS], SHACF_FILESYS_DIRS | SHACF_AUTOSUGGEST_FORCE_ON | SHACF_AUTOAPPEND_FORCE_OFF);
-    SHSTOCKICONINFO folder = { .cbSize = sizeof folder };
-    if (SUCCEEDED(SHGetStockIconInfo(SIID_FOLDER, SHGSI_ICON | SHGSI_LARGEICON, &folder))) SendMessageW(window, WM_SETICON, ICON_BIG, (LPARAM)folder.hIcon);
-    if (SUCCEEDED(SHGetStockIconInfo(SIID_FOLDER, SHGSI_ICON | SHGSI_SMALLICON, &folder))) SendMessageW(window, WM_SETICON, ICON_SMALL, (LPARAM)folder.hIcon);
-    pump_on_fiber(before);
-    tell_size();
 }
 
 void wb_files_open(bool full) {
-    ShowWindow(window, full ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
-    SetForegroundWindow(window);
+    frame_open(full);
     focus_list();
 }
-
-// The empty part of the top row moves the window; the other part is the maximize button.
-void wb_files_caption(int32_t left, int32_t right, int32_t height, int32_t button, int32_t width) {
-    drag = (RECT){ left, 0, right, height };
-    maximize = (RECT){ button, 0, button + width, height };
-}
-
-void wb_files_title(const uint8_t *text, size_t len, bool light) {
-    wchar_t t[300];
-    BOOL dark = !light;
-    widen(text, len, t, 300);
-    SetWindowTextW(window, t);
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
-    for (int i = 0; i < 2; i++) SetWindowTheme(fields[i], dark ? L"DarkMode_CFD" : nullptr, nullptr);
-}
-
-// Where the window is when it is not maximized or minimized; `scale` is 1 when it is maximized.
-void wb_files_place(BarInfo *out) {
-    WINDOWPLACEMENT p = { sizeof p };
-    GetWindowPlacement(window, &p);
-    RECT r = p.rcNormalPosition;
-    HMONITOR on = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = { sizeof mi };
-    GetMonitorInfoW(on, &mi);
-    // Windows counts these from the corner of the free part of the monitor.
-    OffsetRect(&r, mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
-    *out = (BarInfo){ r.left, r.top, r.right - r.left, r.bottom - r.top, IsZoomed(window) };
-}
-
-bool wb_files_full(void) { return IsZoomed(window); }
 
 // Empties the filter at once.
 void wb_files_filter(void) {
     SetWindowTextW(fields[FILTER_FIELD], L"");
     apply_filter();
-}
-
-// As wb_menu, at a place in the window.
-int32_t wb_files_menu(int32_t x, int32_t y, const uint8_t *items, size_t len) {
-    POINT p = { x, y };
-    ClientToScreen(window, &p);
-    return wb_menu(p.x, p.y, items, len);
 }
 
 // Starts another window in a process of its own.

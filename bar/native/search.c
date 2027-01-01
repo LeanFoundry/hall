@@ -13,7 +13,6 @@
 
 enum { HOTKEY = 1, SHOW = WM_APP + 1, APPS = WM_APP + 2, MAX_APPS = 2048 };
 
-typedef struct { int32_t x, y, width, height, scale; } BarInfo;
 typedef struct { wchar_t name[128], id[MAX_PATH]; HICON icon; } App;
 typedef struct { int count; App apps[]; } AppList;
 
