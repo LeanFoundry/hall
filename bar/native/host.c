@@ -24,9 +24,9 @@ static UINT taskbar_created;
 
 void emit(int kind, int surface, int x, int y, int64_t data) {
     Event e = { kind, surface, x, y, data };
-    if (kind == EV_MOVE && head != tail) {
+    if ((kind == EV_MOVE || kind == EV_SIZE) && head != tail) {
         Event *last = &queue[(tail + 255) % 256];
-        if (last->kind == EV_MOVE && last->surface == surface) { *last = e; return; }
+        if (last->kind == kind && last->surface == surface) { *last = e; return; }
     }
     if ((tail + 1) % 256 == head) return;
     queue[tail] = e;
@@ -128,9 +128,19 @@ static HWND popup(const wchar_t *class) {
         0, 0, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 }
 
+// Windows keeps what a window shows, so WinBlood's own copy is needed only while it is drawn.
+static void let_go(Surface *s) {
+    if (!s->dc) return;
+    DeleteDC(s->dc);
+    DeleteObject(s->bitmap);
+    s->dc = nullptr;
+    s->bitmap = nullptr;
+    s->bits = nullptr;
+}
+
 static void resize(Surface *s, int width, int height) {
     if (s->dc && s->width == width && s->height == height) return;
-    if (s->dc) { DeleteDC(s->dc); DeleteObject(s->bitmap); }
+    let_go(s);
     BITMAPINFO info = { .bmiHeader = { sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB } };
     s->dc = CreateCompatibleDC(nullptr);
     s->bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, (void **)&s->bits, nullptr, 0);
@@ -252,7 +262,9 @@ void wb_stop(void) {
 // as it does when the user drags a window's edge, the window procedure can then still let Blood answer an event: see yield().
 static void *blood_fiber, *pump_fiber;
 static bool (*look_first)(MSG *);
-static ULONGLONG due;
+static ULONGLONG due, drawn;
+void (*at_rest)(void);
+enum { PICTURE = 50, REST = 1000 }; // ms
 
 static void CALLBACK pump(void *) {
     for (;;) {
@@ -262,9 +274,16 @@ static void CALLBACK pump(void *) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
-        ULONGLONG now = GetTickCount64();
+        ULONGLONG now = GetTickCount64(), until = due;
+        static ULONGLONG rested;
+        if (window && now >= drawn + PICTURE) let_go(&surfaces[PANEL]); // it draws itself again when Windows asks, see frame_proc
+        else if (window) until = min(until, drawn + PICTURE);
+        if (at_rest && rested != drawn) {
+            if (now >= drawn + REST) { at_rest(); rested = drawn; }
+            else until = min(until, drawn + REST);
+        }
         if (head != tail || now >= due) SwitchToFiber(blood_fiber);
-        else MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD)(due - now), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        else MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD)(until - now), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
 }
 
@@ -450,6 +469,7 @@ void wb_present(int32_t s) {
     HDC dc = GetDC(surfaces[s].hwnd);
     present(&surfaces[s], dc);
     ReleaseDC(surfaces[s].hwnd, dc);
+    drawn = GetTickCount64();
 }
 
 // `apps`: the setting for programs; otherwise the one for the taskbar.
@@ -487,6 +507,7 @@ void wb_panel_show(int32_t x, int32_t y) {
 void wb_panel_hide(void) {
     drop_thumbs();
     ShowWindow(surfaces[PANEL].hwnd, SW_HIDE);
+    let_go(&surfaces[PANEL]);
 }
 
 void wb_panel_window(int32_t slot, int64_t window, int32_t x, int32_t y, int32_t w, int32_t h) {

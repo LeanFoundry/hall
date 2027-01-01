@@ -60,9 +60,12 @@ void wb_frame_edit(int32_t which, const uint8_t *text, size_t len) {
 
 static int scale(void) { return (int)GetDpiForWindow(window) * 100 / 96; }
 
+static RECT told;
+
 static void tell_size(void) {
     RECT r;
     GetClientRect(window, &r);
+    told = r;
     if (r.right > 0 && r.bottom > 0) emit(EV_SIZE, PANEL, r.right, r.bottom, scale());
     yield(); // Windows runs its own loop while the edge is dragged; the picture must follow
 }
@@ -99,7 +102,13 @@ static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_NCLBUTTONDOWN: if (wp == HTMAXBUTTON) return 0; break;
     case WM_NCLBUTTONUP: if (wp == HTMAXBUTTON) { wb_frame_do(1); return 0; } break;
     case WM_MOUSEACTIVATE: return DefWindowProcW(h, m, wp, lp);
-    case WM_SIZE: if (wp != SIZE_MINIMIZED) tell_size(); return 0;
+    case WM_SIZE: {
+        RECT r;
+        GetClientRect(h, &r);
+        if (wp != SIZE_MINIMIZED && !EqualRect(&r, &told)) tell_size();
+        return 0;
+    }
+    case WM_PAINT: case WM_PRINTCLIENT: if (!surfaces[PANEL].dc) tell_size(); break; // the picture was let go: it is drawn again
     case WM_DPICHANGED: {
         RECT *r = (RECT *)lp;
         SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -158,9 +167,6 @@ void frame_make(const Frame *what, const BarInfo *at) {
         field_before[i] = (WNDPROC)SetWindowLongPtrW(fields[i], GWLP_WNDPROC, (LONG_PTR)field_proc);
         SendMessageW(fields[i], EM_SETLIMITTEXT, 190, 0);
     }
-    SHSTOCKICONINFO icon = { .cbSize = sizeof icon };
-    if (SUCCEEDED(SHGetStockIconInfo(kind.icon, SHGSI_ICON | SHGSI_LARGEICON, &icon))) SendMessageW(window, WM_SETICON, ICON_BIG, (LPARAM)icon.hIcon);
-    if (SUCCEEDED(SHGetStockIconInfo(kind.icon, SHGSI_ICON | SHGSI_SMALLICON, &icon))) SendMessageW(window, WM_SETICON, ICON_SMALL, (LPARAM)icon.hIcon);
     pump_on_fiber(kind.before);
     tell_size();
 }
@@ -168,6 +174,9 @@ void frame_make(const Frame *what, const BarInfo *at) {
 void frame_open(bool full) {
     ShowWindow(window, full ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     SetForegroundWindow(window);
+    SHSTOCKICONINFO icon = { .cbSize = sizeof icon };
+    if (SUCCEEDED(SHGetStockIconInfo(kind.icon, SHGSI_ICON | SHGSI_LARGEICON, &icon))) SendMessageW(window, WM_SETICON, ICON_BIG, (LPARAM)icon.hIcon);
+    if (SUCCEEDED(SHGetStockIconInfo(kind.icon, SHGSI_ICON | SHGSI_SMALLICON, &icon))) SendMessageW(window, WM_SETICON, ICON_SMALL, (LPARAM)icon.hIcon);
 }
 
 // 0 minimize, 1 maximize or back, 2 close.
