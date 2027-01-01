@@ -3,6 +3,7 @@
 
 // What photo.c uses from the other files.
 HWND window;
+void (*at_rest)(void);
 Surface surfaces[SURFACES];
 void frame_make(const Frame *, const BarInfo *) {}
 void frame_open(bool) {}
@@ -105,8 +106,44 @@ static int measure(const wchar_t *path) {
     return 0;
 }
 
+static bool alike(const Level *a, const Level *b) { return a->px && b->px && a->w == b->w && a->h == b->h && !memcmp(a->px, b->px, (size_t)a->w * (size_t)a->h * 4); }
+
+// Level 0 is let go while it is not needed and comes back the same.
+static void rest_and_return(void) {
+    uint32_t *px = pixels(96, 64);
+    for (int i = 0; i < 96 * 64; i++) px[i] = 0xFF000000 | (uint32_t)i * 2654435761u >> 8;
+    save(L"5 rest.png", &GUID_ContainerFormatPng, 96, 64, px, 0);
+    Picture *p = picture_read(at(L"5 rest.png"), MOST_PIXELS), *before = picture_read(at(L"5 rest.png"), MOST_PIXELS);
+    part_only(p, 0.5);
+    check(!p->level[0].px && p->level[0].w == 96 && p->level[1].px, "half the size needs no full picture");
+    whole(p, 0);
+    check(alike(&p->level[0], &before->level[0]), "it is read again");
+    p->took = QUICK + 1;
+    part_only(p, 0.6);
+    check(p->level[0].px, "a picture that is slow to read stays");
+    p->took = 0;
+    part_only(p, 0.6);
+    check(!p->level[0].px, "one that is quick to read does not");
+    Level l = upright(before->level[0], turned[1]);
+    p->level[0].w = 64;
+    p->level[0].h = 96;
+    whole(p, 1);
+    check(alike(&p->level[0], &l), "it comes back as the user turned it");
+    free(l.px);
+    picture_free(p);
+    p = picture_read(at(L"5 rest.png"), MOST_PIXELS);
+    part_only(p, 0.5);
+    DeleteFileW(at(L"5 rest.png"));
+    whole(p, 0);
+    check(p->level[0].px && p->level[0].px[0] == p->level[1].px[0] && p->level[0].px[96 * 64 - 1] == p->level[1].px[48 * 32 - 1], "from the smaller copy when the file is gone");
+    picture_free(p);
+    picture_free(before);
+    free(px);
+}
+
 int wmain(int n, wchar_t **args) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    buffers();
     if (n > 1) return measure(args[1]);
     GetModuleFileNameW(nullptr, base, MAX_PATH);
     wcscpy(wcsrchr(base, L'\\'), L"\\photo_test_files");
@@ -130,6 +167,8 @@ int wmain(int n, wchar_t **args) {
     free(once.px);
     free(again.px);
     free(px);
+
+    rest_and_return();
 
     px = pixels(64, 32);
     for (int i = 0; i < 64 * 32; i++) px[i] = i % 64 < 32 ? 0xFFFF0000 : 0xFF0000FF; // red on the left, blue on the right

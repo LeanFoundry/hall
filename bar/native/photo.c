@@ -28,21 +28,29 @@ typedef struct {
     Part last;
     uint32_t *canvas, *before;
 } Moving; // an animated GIF
-typedef struct { Level level[LEVELS]; int levels; HRESULT error; Stamp stamp; Moving *moving; UINT delay; } Picture;
+typedef struct { Level level[LEVELS]; int levels; HRESULT error; Stamp stamp; wchar_t *path; ULONGLONG took; Moving *moving; UINT delay; } Picture; // level 0 has no pixels while they are not needed
 
-static wchar_t (*names)[MAX_PATH], folder[LONGEST_PATH], dropped[LONGEST_PATH];
+static wchar_t (*names)[MAX_PATH], *folder, *dropped; // two paths of LONGEST_PATH, see buffers()
 static size_t count, names_room;
 
 static SRWLOCK lock = SRWLOCK_INIT;
 static CONDITION_VARIABLE asked = CONDITION_VARIABLE_INIT;
-static wchar_t want[LONGEST_PATH], ahead[LONGEST_PATH]; // empty: nothing to read
+static wchar_t *want, *ahead; // empty: nothing to read
 static LONG turn_of; // counts the pictures asked for; one that comes late is dropped
 
 static Picture *shown;
-static int turns; // quarter turns to the right, for the next frames of an animation
+static int turns; // quarter turns to the right that the user has made
+static double shown_zoom;
 static bool full, hide_pointer;
 static WINDOWPLACEMENT place_before;
 static LONG style_before;
+
+static void buffers(void) {
+    folder = text_room(LONGEST_PATH);
+    dropped = text_room(LONGEST_PATH);
+    want = text_room(LONGEST_PATH);
+    ahead = text_room(LONGEST_PATH);
+}
 
 // ---------------------------------------------------------------- pixels
 
@@ -76,21 +84,43 @@ static void drop_levels(Picture *p, int from) {
 }
 
 // Makes the smaller copies of level 0.
+// Gives every row to `run`, on up to four processors at once.
+typedef struct { void (*run)(const void *with, int y); const void *with; int count; volatile LONG next; } Rows;
+
+static void some_rows(Rows *r) {
+    for (int y; (y = (int)InterlockedExchangeAdd(&r->next, 16)) < r->count;) for (int i = y; i < min(y + 16, r->count); i++) r->run(r->with, i);
+}
+
+static void CALLBACK help_rows(PTP_CALLBACK_INSTANCE, void *r, PTP_WORK) { some_rows(r); }
+
+static void each_row(void (*run)(const void *with, int y), const void *with, int count) {
+    Rows r = { run, with, count, 0 };
+    PTP_WORK help = count > 64 ? CreateThreadpoolWork(help_rows, &r, nullptr) : nullptr;
+    for (int i = 0; help && i < 3; i++) SubmitThreadpoolWork(help);
+    some_rows(&r);
+    if (!help) return;
+    WaitForThreadpoolWorkCallbacks(help, TRUE);
+    CloseThreadpoolWork(help);
+}
+
+static void halve(const void *with, int y) {
+    const Level *l = with, a = l[0], b = l[1];
+    const uint32_t *u = a.px + (size_t)(2 * y) * (size_t)a.w, *v = u + a.w;
+    uint32_t *d = b.px + (size_t)y * (size_t)b.w;
+    for (int x = 0; x < b.w; x++, u += 2, v += 2) {
+        uint32_t even = (u[0] & 0xFF00FF) + (u[1] & 0xFF00FF) + (v[0] & 0xFF00FF) + (v[1] & 0xFF00FF) + 0x20002;
+        uint32_t odd = (u[0] >> 8 & 0xFF00FF) + (u[1] >> 8 & 0xFF00FF) + (v[0] >> 8 & 0xFF00FF) + (v[1] >> 8 & 0xFF00FF) + 0x20002;
+        d[x] = (even >> 2 & 0xFF00FF) | (odd >> 2 & 0xFF00FF) << 8;
+    }
+}
+
 static void add_levels(Picture *p) {
     drop_levels(p, 1);
     while (p->levels < LEVELS) {
         Level a = p->level[p->levels - 1], b = { a.w / 2, a.h / 2, nullptr };
         if (b.w < 8 || b.h < 8 || !(b.px = pixels(b.w, b.h))) return;
-        for (int y = 0; y < b.h; y++) {
-            const uint32_t *u = a.px + (size_t)(2 * y) * (size_t)a.w, *v = u + a.w;
-            uint32_t *d = b.px + (size_t)y * (size_t)b.w;
-            for (int x = 0; x < b.w; x++, u += 2, v += 2) {
-                uint32_t even = (u[0] & 0xFF00FF) + (u[1] & 0xFF00FF) + (v[0] & 0xFF00FF) + (v[1] & 0xFF00FF) + 0x20002;
-                uint32_t odd = (u[0] >> 8 & 0xFF00FF) + (u[1] >> 8 & 0xFF00FF) + (v[0] >> 8 & 0xFF00FF) + (v[1] >> 8 & 0xFF00FF) + 0x20002;
-                d[x] = (even >> 2 & 0xFF00FF) | (odd >> 2 & 0xFF00FF) << 8;
-            }
-        }
         p->level[p->levels++] = b;
+        each_row(halve, &p->level[p->levels - 2], b.h);
     }
 }
 
@@ -116,6 +146,36 @@ static void reads(int i, double zoom, int from, int size, bool smooth, int *at, 
 }
 
 // Draws the picture at `zoom` with its corner at `left`, `top` into a part of the surface `to`, over `back`.
+typedef struct {
+    Level s;
+    uint32_t *to, back;
+    const int *at;
+    const uint32_t *part;
+    int across, x0, x1, y0, from, until, upper, lower, top, height;
+    double zoom;
+    bool smooth;
+} Drawing;
+
+static void draw_row(const void *with, int line) {
+    const Drawing *w = with;
+    Level s = w->s;
+    int y = w->y0 + line;
+    uint32_t *d = w->to + (size_t)y * (size_t)w->across, back = w->back;
+    bool inside = y >= w->upper && y < w->lower;
+    for (int x = w->x0; x < (inside ? w->from : w->x1); x++) d[x] = back;
+    if (!inside) return;
+    int row;
+    uint32_t below;
+    reads(y - w->top, w->zoom, w->height, s.h, w->smooth, &row, &below);
+    const uint32_t *u = s.px + (size_t)row * (size_t)s.w, *v = row + 1 < s.h ? u + s.w : u;
+    for (int x = w->from; x < w->until; x++) {
+        int a = w->at[x - w->from], b = a + (a + 1 < s.w);
+        uint32_t f = w->part[x - w->from], c = f | below ? blend(blend(u[a], u[b], f), blend(v[a], v[b], f), below) : u[a];
+        d[x] = over(c, back);
+    }
+    for (int x = w->until; x < w->x1; x++) d[x] = back;
+}
+
 static void draw(const Picture *p, uint32_t *to, int across, int down, Part in, int left, int top, double zoom, uint32_t back) {
     int x0 = max(in.x, 0), y0 = max(in.y, 0), x1 = min(in.x + in.w, across), y1 = min(in.y + in.h, down);
     if (x1 <= x0) return;
@@ -137,22 +197,7 @@ static void draw(const Picture *p, uint32_t *to, int across, int down, Part in, 
         if (!at || !part) ExitProcess(3);
         for (int x = from; x < until; x++) reads(x - left, zoom, w, s.w, smooth, &at[x - from], &part[x - from]);
     }
-    for (int y = y0; y < y1; y++) {
-        uint32_t *d = to + (size_t)y * (size_t)across;
-        bool inside = y >= upper && y < lower;
-        for (int x = x0; x < (inside ? from : x1); x++) d[x] = back;
-        if (!inside) continue;
-        int row;
-        uint32_t below;
-        reads(y - top, zoom, p->level[0].h, s.h, smooth, &row, &below);
-        const uint32_t *u = s.px + (size_t)row * (size_t)s.w, *v = row + 1 < s.h ? u + s.w : u;
-        for (int x = from; x < until; x++) {
-            int a = at[x - from], b = a + (a + 1 < s.w);
-            uint32_t f = part[x - from], c = f | below ? blend(blend(u[a], u[b], f), blend(v[a], v[b], f), below) : u[a];
-            d[x] = over(c, back);
-        }
-        for (int x = until; x < x1; x++) d[x] = back;
-    }
+    each_row(draw_row, &(Drawing){ s, to, back, at, part, across, x0, x1, y0, from, until, upper, lower, top, p ? p->level[0].h : 0, zoom, smooth }, y1 - y0);
     free(at);
     free(part);
 }
@@ -218,6 +263,7 @@ static void picture_free(Picture *p) {
     if (!p) return;
     drop_levels(p, 0);
     moving_free(p->moving);
+    free(p->path);
     free(p);
 }
 
@@ -278,10 +324,12 @@ static Moving *moving_open(IWICImagingFactory *codecs, const wchar_t *path) {
     return m;
 }
 
+enum { QUICK = 50 }; // ms
+static const int turned[] = { 1, 6, 3, 8 }; // the orientation after this many quarter turns to the right
+
 // Takes the canvas of an animation as the picture.
 static bool take_canvas(Picture *p, int quarter) {
-    static const int as[] = { 1, 6, 3, 8 };
-    Level l = upright((Level){ p->moving->w, p->moving->h, p->moving->canvas }, as[quarter]);
+    Level l = upright((Level){ p->moving->w, p->moving->h, p->moving->canvas }, turned[quarter]);
     if (!l.px) return false;
     drop_levels(p, 0);
     p->level[0] = l;
@@ -298,6 +346,9 @@ static Picture *picture_read(const wchar_t *path, uint64_t most) {
     IWICBitmapFrameDecode *frame = nullptr;
     IWICMetadataQueryReader *q = nullptr;
     GUID kind = { 0 };
+    ULONGLONG start = GetTickCount64();
+    p->path = _wcsdup(path);
+    if (!p->path) ExitProcess(3);
     stamp_of(path, &p->stamp, nullptr);
     HRESULT r = CoCreateInstance(&CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&codecs);
     if (SUCCEEDED(r)) r = IWICImagingFactory_CreateDecoderFromFilename(codecs, path, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &file);
@@ -324,15 +375,46 @@ static Picture *picture_read(const wchar_t *path, uint64_t most) {
         }
     }
     p->error = r;
+    p->took = GetTickCount64() - start;
     if (frame) IWICBitmapFrameDecode_Release(frame);
     if (file) IWICBitmapDecoder_Release(file);
     if (codecs) IWICImagingFactory_Release(codecs);
     return p;
 }
 
+// Three quarters of a picture's memory is its level 0. A view at half the size or less does not read it, and for
+// a closer view it is read again when that is quick.
+static void part_only(Picture *p, double zoom) {
+    if ((zoom > 0.5 && p->took > QUICK) || p->levels < 2 || p->moving) return;
+    free(p->level[0].px);
+    p->level[0].px = nullptr;
+}
+
+// Level 0 again: from the file, or from level 1 when the file has changed or is gone.
+static void whole(Picture *p, int quarter) {
+    if (!p->levels || p->level[0].px) return;
+    Stamp s;
+    Level *to = &p->level[0];
+    Picture *again = stamp_of(p->path, &s, nullptr) && same(&s, &p->stamp) ? picture_read(p->path, MOST_PIXELS) : nullptr;
+    if (again && again->levels) {
+        Level l = quarter ? upright(again->level[0], turned[quarter]) : again->level[0];
+        if (!quarter) again->level[0].px = nullptr;
+        if (l.px && l.w == to->w && l.h == to->h) to->px = l.px;
+        else free(l.px);
+    }
+    picture_free(again);
+    if (to->px) return;
+    to->px = pixels(to->w, to->h);
+    if (!to->px) ExitProcess(3);
+    const Level *half = &p->level[1];
+    for (int y = 0; y < to->h; y++) for (int x = 0; x < to->w; x++)
+        to->px[(size_t)y * (size_t)to->w + x] = half->px[(size_t)min(y / 2, half->h - 1) * (size_t)half->w + min(x / 2, half->w - 1)];
+}
+
 // One picture at a time: the one that was asked for last, and when that is done the one that is probably next.
 [[noreturn]] static unsigned __stdcall reader(void *) {
-    static wchar_t path[LONGEST_PATH], ready[LONGEST_PATH];
+    ROOM(path, LONGEST_PATH);
+    ROOM(ready, LONGEST_PATH);
     Picture *spare = nullptr;
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     for (;;) {
@@ -389,7 +471,9 @@ static bool path_at(int32_t i, wchar_t *out) {
 
 // Lists the folder of a picture, or a folder itself, in the order of their names. `at` is the picture's place.
 int32_t wb_photo_list(const uint8_t *path, size_t len, int32_t *at) {
-    static wchar_t given[LONGEST_PATH], whole[LONGEST_PATH], pattern[LONGEST_PATH];
+    ROOM(given, LONGEST_PATH);
+    ROOM(whole, LONGEST_PATH);
+    ROOM(pattern, LONGEST_PATH);
     WIN32_FIND_DATAW f;
     wchar_t *name = nullptr;
     widen(path, len, given, LONGEST_PATH);
@@ -425,7 +509,7 @@ int32_t wb_photo_list(const uint8_t *path, size_t len, int32_t *at) {
 
 // The name of a picture, or its whole path; -1 is what was dropped on the window.
 size_t wb_photo_name(int32_t i, bool whole, uint8_t *out, size_t cap) {
-    static wchar_t path[LONGEST_PATH];
+    ROOM(path, LONGEST_PATH);
     if (i == -1) return narrow(dropped, out, cap);
     if (!path_at(i, path)) return 0;
     return narrow(whole ? path : names[i], out, cap);
@@ -456,12 +540,15 @@ void wb_photo_draw(int32_t x, int32_t y, int32_t w, int32_t h, int32_t left, int
     Surface *s = &surfaces[PANEL];
     if (!s->bits) return;
     GdiFlush();
+    shown_zoom = zoom;
+    if (shown && zoom > 0.5) whole(shown, turns);
     draw(shown, s->bits, s->width, s->height, (Part){ x, y, w, h }, left, top, zoom, back);
 }
 
 // A quarter turn to the right or to the left.
 void wb_photo_turn(bool right) {
     if (!shown || !shown->levels) return;
+    whole(shown, turns);
     Level l = upright(shown->level[0], right ? 6 : 8);
     if (!l.px) return;
     free(shown->level[0].px);
@@ -493,6 +580,7 @@ static HRESULT copy(const wchar_t *path) {
         ok = give(CF_HDROP, files);
     }
     if (shown && shown->levels) {
+        whole(shown, turns);
         Level l = shown->level[0];
         HGLOBAL image = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + (size_t)l.w * (size_t)l.h * 4);
         if (image) {
@@ -519,11 +607,11 @@ static HRESULT background(const wchar_t *path) {
 
 // To the Recycle Bin. Not when another file has taken the name since: the user has not seen that one.
 static HRESULT discard(const wchar_t *path) {
-    static wchar_t list[LONGEST_PATH + 1];
+    ROOM(list, LONGEST_PATH + 1);
     Stamp s;
     if (!shown || !stamp_of(path, &s, nullptr) || !same(&s, &shown->stamp)) return S_FALSE;
-    memset(list, 0, sizeof list); // the list ends with an empty name
     wcscpy(list, path);
+    list[wcslen(path) + 1] = 0; // the list ends with an empty name
     SHFILEOPSTRUCTW op = { .hwnd = window, .wFunc = FO_DELETE, .pFrom = list, .fFlags = FOF_ALLOWUNDO };
     int code = SHFileOperationW(&op);
     return op.fAnyOperationsAborted ? E_ABORT : code ? E_FAIL : S_OK;
@@ -531,7 +619,7 @@ static HRESULT discard(const wchar_t *path) {
 
 // 0 copy, 1 print, 2 background of the desktop, 3 Recycle Bin. 0 when it is done, 1 when the file is not the one on the screen any more.
 int32_t wb_photo_do(int32_t i, int32_t what) {
-    static wchar_t path[LONGEST_PATH];
+    ROOM(path, LONGEST_PATH);
     if (!path_at(i, path)) return E_FAIL;
     if (what == 0) return copy(path);
     if (what == 2) return background(path);
@@ -632,7 +720,11 @@ static bool message(UINT m, WPARAM wp, LPARAM lp) {
 
 static bool field_message(int, UINT, WPARAM) { return false; }
 
+static void rest(void) { if (shown) part_only(shown, shown_zoom); }
+
 void wb_photo_start(const BarInfo *at) {
+    buffers();
+    at_rest = rest;
     frame_make(&(Frame){ PHOTO_CLASS, L"WinBlood.Photo", SIID_IMAGEFILES, 1280, 800, 420, 320, before, message, field_message }, at);
     DragAcceptFiles(window, TRUE);
     CloseHandle((HANDLE)_beginthreadex(nullptr, 0, reader, nullptr, 0, nullptr));
