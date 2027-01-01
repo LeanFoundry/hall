@@ -76,9 +76,11 @@
   <h3 class="sub">Hall Tuning, from harmless to risky</h3>
   <dl class="risk"><div style="--dot:#3ba55d"><dt>Safe</dt><dd>Diagnostic data and six more services, transparency, animations. One button for all.</dd></div><div style="--dot:#8f9b95"><dt>Power</dt><dd>The high performance plan.</dd></div><div style="--dot:#d98a00"><dt>Disk space</dt><dd>Page file, hibernation, Recycle Bin size, restore points.</dd></div><div style="--dot:#d98a00"><dt>Caution</dt><dd>Something stops working: search index, printing, game recording.</dd></div><div style="--dot:#d64545"><dt>Danger</dt><dd>Less protection: Defender, firewall, updates, memory integrity.</dd></div></dl>
   <h3 class="sub">Memory of an idle PC, before and after</h3>
-  <dl class="bars long"><div class=""><dt>As Windows comes</dt><dd><i style="width:100.0%"></i><b>994 MB</b></dd></div><div class=""><dt>WinRust’s debloat</dt><dd><i style="width:93.7%"></i><b>931 MB</b></dd></div><div class="us"><dt>Hall Tuning, search left on</dt><dd><i style="width:80.8%"></i><b>803 MB</b></dd></div><div class="us"><dt>Hall Tuning, everything off</dt><dd><i style="width:59.9%"></i><b>595 MB</b></dd></div></dl>
-  <p class="note">All programs together, 3 minutes after the start, with nothing opened. WinRust’s is one command for telemetry, Copilot, Start menu ads and Edge in the background. With everything off in Hall, 66 processes run instead of 121. You give something up for it, such as Windows’ search: each switch says what.</p>
-  <p class="note">Hall Taskbar, Hall Shell and Hall Tuning come with the version after 0.2.0.</p>
+  <dl class="bars long"><div class=""><dt>As Windows comes</dt><dd><i style="width:100.0%"></i><b>994 MB</b></dd></div><div class=""><dt>WinRust’s debloat</dt><dd><i style="width:93.7%"></i><b>931 MB</b></dd></div><div class="us"><dt>Hall Tuning alone</dt><dd><i style="width:80.8%"></i><b>803 MB</b></dd></div><div class="us"><dt>Hall Tuning with Hall Shell</dt><dd><i style="width:60.8%"></i><b>604 MB</b></dd></div></dl>
+  <div class="under"><p class="note"><b>Hall Tuning alone</b><br>You keep Windows’ own taskbar and Start. They need Windows’ search, so it stays on.</p>
+  <p class="note"><b>Hall Tuning with Hall Shell</b><br>Hall replaces the taskbar, Start and search, so everything can be off. 70 processes run instead of 121.</p>
+  <p class="note"><b>WinRust’s debloat</b><br>One command for telemetry, Copilot, Start menu ads and Edge in the background.</p></div>
+  <p class="note">All programs together, 3 minutes after the start, with nothing opened. Each switch in Hall Tuning says what you give up. Hall Taskbar, Hall Shell and Hall Tuning come with the version after 0.2.0.</p>
 </section>
 
 <section id="compare" class="tint">
@@ -114,7 +116,7 @@
   <div><dt>Whole PC</dt><dd>Private memory of all processes, the middle of 5 readings in 40 seconds, then the average of two starts. These differed by 3.3% at most.</dd></div>
   <div><dt>After use</dt><dd>A folder and the Start menu opened and closed 20 times, then a minute of rest. Explorer may grow further in a day. That was not measured.</dd></div>
   <div><dt>As Windows comes</dt><dd>Its usual settings, apart from Tamper Protection, which was off, and hibernation, which a virtual PC does not have.</dd></div>
-  <div><dt>Hall Tuning, everything off</dt><dd>This includes Defender’s real-time protection, which is 33 MB of it.</dd></div>
+  <div><dt>Hall Tuning with everything off</dt><dd>This includes Defender’s real-time protection, which is 33 MB of it.</dd></div>
   <div><dt>Windows’ search with WinRust</dt><dd>WinRust switches off the index and blocks the search window. The window still came back after each restart, so its memory is counted.</dd></div>
   <div><dt>Open windows</dt><dd>From the start to a visible window, and the memory it adds after 5 seconds, the middle of 7 runs. Explorer opened its folder itself, as with a double-click. It keeps part of the memory of closed windows, so its figure is a fifth of what five open folders add.</dd></div>
   <div><dt>Search index</dt><dd>Hall’s and WinRust’s grow with the number of files, and a virtual PC has few.</dd></div></dl>
