@@ -266,7 +266,19 @@ static DWORD list(const wchar_t *key, const wchar_t *name, wchar_t *out, DWORD s
     return RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_MULTI_SZ, nullptr, out, &size) || !*out ? 0 : size;
 }
 
-// 0 page file, 1 hibernation, 2 restore points. 1 on, 0 off; 3 and 2 the same after a restart.
+#define CONTROL MACHINE_ROOT L"SYSTEM\\CurrentControlSet\\Control"
+#define SPLIT L"SvcHostSplitThresholdInKB" // with at least this much memory, every service gets its own process
+#define USUAL_SPLIT 3670016
+
+static DWORD memory_kb(void) {
+    MEMORYSTATUSEX all = { .dwLength = sizeof all };
+    GlobalMemoryStatusEx(&all);
+    return (DWORD)(all.ullTotalPhys / 1024);
+}
+
+static bool services_split(void) { return number(HKEY_LOCAL_MACHINE, CONTROL, SPLIT, USUAL_SPLIT) <= memory_kb(); }
+
+// 0 page file, 1 hibernation, 2 restore points, 3 a process for each service. 1 on, 0 off; 3 and 2 the same after a restart. -1: Windows never does it on this PC.
 int32_t wb_tune_space(int32_t which) {
     wchar_t text[2048];
     if (which == 0) {
@@ -276,6 +288,11 @@ int32_t wb_tune_space(int32_t which) {
     if (which == 1) {
         SYSTEM_POWER_CAPABILITIES can = { 0 };
         return GetPwrCapabilities(&can) && can.HiberFilePresent;
+    }
+    if (which == 3) {
+        if (memory_kb() < USUAL_SPLIT) return -1;
+        bool on = services_split(), now = number(HKEY_LOCAL_MACHINE, KEPT L"\\Restart", SPLIT, on);
+        return on | (on != now ? 2 : 0);
     }
     return number(HKEY_LOCAL_MACHINE, RESTORE, L"RPSessionInterval", 0) != 0;
 }
@@ -341,10 +358,28 @@ static int set_restore_points(bool on) {
     return 0;
 }
 
+static int set_services_split(bool on) {
+    DWORD ram = memory_kb(), before = number(HKEY_LOCAL_MACHINE, on ? KEPT : CONTROL, SPLIT, USUAL_SPLIT);
+    if (services_split() == on) return 0;
+    HKEY kept, restart;
+    int code = answer(RegCreateKeyW(HKEY_LOCAL_MACHINE, KEPT, &kept));
+    if (code) return code;
+    // How it is until the restart. Windows forgets a volatile key then.
+    code = answer(RegCreateKeyExW(kept, L"Restart", 0, nullptr, REG_OPTION_VOLATILE, KEY_WRITE, nullptr, &restart, nullptr));
+    RegCloseKey(kept);
+    if (code) return code;
+    RegCloseKey(restart);
+    if (number(HKEY_LOCAL_MACHINE, KEPT L"\\Restart", SPLIT, 2) == 2) code = answer(put(HKEY_LOCAL_MACHINE, KEPT L"\\Restart", SPLIT, !on));
+    if (!code && !on) code = answer(put(HKEY_LOCAL_MACHINE, KEPT, SPLIT, before));
+    if (!code) code = answer(put(HKEY_LOCAL_MACHINE, CONTROL, SPLIT, !on ? ram + 0x100000 : before <= ram ? before : USUAL_SPLIT));
+    if (!code && on) RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, KEPT, SPLIT);
+    return code;
+}
+
 // Returns 0 done, 1 only for an administrator, 2 failed, 4 this PC cannot.
 int32_t wb_tune_space_set(int32_t which, bool on) {
     if (!as_admin(nullptr)) return 1;
-    return which == 0 ? set_page_file(on) : which == 1 ? set_hibernation(on) : set_restore_points(on);
+    return which == 0 ? set_page_file(on) : which == 1 ? set_hibernation(on) : which == 2 ? set_restore_points(on) : set_services_split(on);
 }
 
 // ---------------------------------------------------------------- protection

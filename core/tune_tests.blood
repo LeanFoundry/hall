@@ -94,12 +94,12 @@ test "what this PC does not have gets no row, and an empty group no title" {
     assert n[0] == 10
     assert n[1] == 0
     assert n[2] == 4
-    assert n[3] == 13
+    assert n[3] == 14
     assert n[4] == 5
     let plan = layout(900, 700, 100, n, 0)
     assert find(plan.boxes, .Group(1)) is .None
-    assert find(plan.boxes, .Row(31)) is .Some(_)
-    assert find(plan.boxes, .Row(32)) is .None
+    assert find(plan.boxes, .Row(32)) is .Some(_)
+    assert find(plan.boxes, .Row(33)) is .None
 }
 
 test "two columns in a wide window, one in a narrow one" {

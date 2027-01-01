@@ -97,6 +97,21 @@ static void page_file(void) {
     check(!wb_tune_space_set(0, true) && list(MEMORY, L"PagingFiles", back, sizeof back) && !wcscmp(back, L"?:\\pagefile.sys"), "without a note Windows chooses");
 }
 
+static void split(void) {
+    put(HKEY_LOCAL_MACHINE, CONTROL, SPLIT, 3000000);
+    check(wb_tune_space(3) == 1, "a process for each service");
+    check(!wb_tune_space_set(3, false) && wb_tune_space(3) == 2, "grouped after a restart");
+    check(!wb_tune_space_set(3, false) && rule(KEPT, SPLIT) == 3000000, "grouped twice keeps the note");
+    check(!wb_tune_space_set(3, true) && wb_tune_space(3) == 1, "back before the restart: nothing to wait for");
+    check(rule(CONTROL, SPLIT) == 3000000 && rule(KEPT, SPLIT) == 99, "the value from before, and no note stays");
+    wb_tune_space_set(3, false);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, KEPT L"\\Restart"); // as a restart does
+    check(wb_tune_space(3) == 0, "grouped");
+    check(!wb_tune_space_set(3, true) && wb_tune_space(3) == 3, "separate after a restart");
+    put(HKEY_LOCAL_MACHINE, CONTROL, SPLIT, 0xFFFFFFFF);
+    check(!wb_tune_space_set(3, true) && rule(CONTROL, SPLIT) == USUAL_SPLIT, "without a note Windows' usual value");
+}
+
 static void bins(void) {
     wchar_t volume[64], key[200];
     GetVolumeNameForVolumeMountPointW(L"C:\\", volume, 64);
@@ -143,6 +158,7 @@ int main(void) {
         RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\HallTest");
         services(all);
         page_file();
+    split();
         shields();
         policies();
         RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\HallTest");

@@ -47,6 +47,7 @@ pub fn items() -> Vec<Item> {
     out.push(other(.Caution, .Rule, AI, 0xE99A, "Copilot and other AI", "Also Recall, Click to Do, and AI in Edge and Paint"))
     out.push(other(.Caution, .Rule, 2, 0xE773, "Windows Search window", "Win+S, and typing in Windows' Start menu"))
     out.push(other(.Caution, .Effect, 4, 0xE91B, "Desktop background", "Off: a black desktop"))
+    out.push(other(.Caution, .Space, 3, 0xE9F5, "Separate service processes", "Off: Windows groups them and needs less memory"))
     out.push(service(.Caution, "WSearch", 5, 0xE721, "Windows Search index", "Hall's search does not need it, Outlook's does"))
     out.push(service(.Caution, "SysMain", 2, 0xE7B8, "Preloading (SysMain)", "Without it programs may open slower"))
     out.push(service(.Caution, "InventorySvc", 5, 0xE9D5, "Compatibility inventory", "Other parts of Windows use its list of the PC"))

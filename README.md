@@ -123,7 +123,7 @@ Processes by app, performance, startup apps, services and details, read once a s
 | **Safe to switch off** | Diagnostic data, Health and optimized experiences, Compatibility Assistant, link tracking, offline maps, Delivery Optimization, Data usage, widgets, Edge in the background, transparency, animations. **Switch all off** does all of them at once; when all are off, the button switches them all on. |
 | **Power** | The plan High performance. |
 | **Disk space** | The page file (swap), hibernation with its Fast Startup, a Recycle Bin of more than 100 MB for each drive, and new restore points. The page file goes or comes at the next restart. |
-| **Caution** | Copilot and other AI, the Windows Search window, the desktop background, Windows Search index, SysMain, compatibility inventory, printing, the Edge updater, connected devices, diagnostics, IP Helper, file sharing, game recording. Each row says what stops working. |
+| **Caution** | Copilot and other AI, the Windows Search window, the desktop background, separate service processes, Windows Search index, SysMain, compatibility inventory, printing, the Edge updater, connected devices, diagnostics, IP Helper, file sharing, game recording. Each row says what stops working. |
 | **Danger** | Tamper Protection, Defender's real-time protection, the firewall, automatic updates, memory integrity. Hall asks before it switches one off. |
 
 Defender stays on while Windows' Tamper Protection is on, and no program can switch that off. Its row shows the steps and opens the right page of Windows Security:
@@ -139,6 +139,8 @@ Four switches set Windows' own rules (policies), which count for everyone on the
 - **Widgets**: the board, its taskbar button and the lock screen.
 
 An open Edge or Copilot window stays open. **Desktop background** off gives a black desktop; the picture, slide show or Spotlight comes back with it.
+
+**Separate service processes** off puts Windows' services together in fewer `svchost` processes after a restart. In a VM with 4 GB that was 37 processes in place of 65, and 46 MB less. When one service then crashes, the others in its process stop too. A PC with less than 3.5 GB always groups them and has no such row.
 
 Memory integrity changes after a restart. `%APPDATA%\Hall\tune.txt` keeps the window's place, and `HKLM\SOFTWARE\Hall\Tuning` how the services, the rules, the page file and the firewall were.
 
