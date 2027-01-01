@@ -1,0 +1,59 @@
+namespace core.search
+
+test "words are lower case and without gaps" {
+    let w = words("  Blood  Plan ")
+    assert w.len() == 2
+    assert w[0] == "blood"
+    assert w[1] == "plan"
+    assert words("   ").len() == 0
+}
+
+test "better fits have smaller numbers" {
+    assert fit("Paint", "paint") == 0
+    assert fit("Google Chrome", "goo") == 1
+    assert fit("Google Chrome", "chr") == 2
+    assert fit("Visual Studio Code", "vsc") == 3
+    assert fit("Visual Studio Code", "code vis") == 4
+    assert fit("Paint", "chrome") == -1
+    assert fit("Paint", "") == -1
+}
+
+test "uses are counted, latest first, and read back" {
+    let none: Vec<Use> = []
+    let one = used(none, "a")
+    let two = used(one, "C:\\b c.txt")
+    let u = used(two, "a")
+    assert u.len() == 2
+    assert u[0].key == "a"
+    assert u[0].count == 2
+    let back = parse_uses(show_uses(u))
+    assert back.len() == 2
+    assert back[1].key == "C:\\b c.txt"
+    assert parse_uses("x|y\n|\n3\n0|z").len() == 0
+}
+
+test "the list of uses stays short" {
+    let u: Vec<Use> = []
+    for i in 0..250 { u = used(u, "k${i}") }
+    assert u.len() == 200
+    assert u[0].key == "k249"
+}
+
+test "use lifts an app over a better fit" {
+    assert order(1, 0, 5) < order(2, 0, 5)
+    assert order(2, 11, 5) < order(1, 0, 5)
+    assert order(1, 0, 4) < order(1, 0, 9)
+}
+
+test "a program called by its name leads, unless an app begins with it" {
+    assert leads("cmd.exe", " CMD", .Some(order(2, 0, 20)))
+    assert leads("cmd.exe", "cmd", .None)
+    assert !leads("cmd.exe", "cmd", .Some(order(1, 0, 20)))
+    assert !leads("cmd.rs", "cmd", .None)
+}
+
+test "scrolling keeps the selection in sight" {
+    assert scroll(0, 3, 8) == 0
+    assert scroll(0, 8, 8) == 1
+    assert scroll(5, 2, 8) == 2
+}

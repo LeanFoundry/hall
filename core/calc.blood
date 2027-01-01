@@ -1,0 +1,119 @@
+/// Sums typed into the search window: + - * / % ^ and brackets.
+namespace core.calc
+
+struct Reader { text: Vec<u8>, at: u64, depth: i64, signs: i64, bad: bool }
+
+/// The result as text, or None when the query is not a sum.
+pub fn answer(query: str) -> Option<str> {
+    let text: Vec<u8> = []
+    for b in std.bytes.of_str(query) {
+        if b == '=' && text.len() == 0 { continue }
+        if b != ' ' { text.push(if b == ',' { '.' } else { b }) }
+    }
+    if text.len() == 0 { return .None }
+    let r = Reader { text, at: 0, depth: 0, signs: 0, bad: false }
+    let v = sum(mut r)
+    if r.bad || r.at != r.text.len() || r.signs == 0 { return .None }
+    show(v)
+}
+
+fn peek(r: Reader) -> u8 { if r.at < r.text.len() { r.text[r.at] } else { 0 } }
+
+fn sum(mut r: Reader) -> f64 {
+    let v = product(mut r)
+    loop {
+        let c = peek(r)
+        if c != '+' && c != '-' { return v }
+        r.at += 1
+        r.signs += 1
+        let w = product(mut r)
+        v = if c == '+' { v + w } else { v - w }
+    }
+}
+
+fn product(mut r: Reader) -> f64 {
+    let v = power(mut r)
+    loop {
+        let c = peek(r)
+        if c != '*' && c != '/' && c != '%' { return v }
+        r.at += 1
+        r.signs += 1
+        let w = power(mut r)
+        if c == '*' { v = v * w } else if w == 0.0 { r.bad = true } else if c == '/' { v = v / w } else { v = v % w }
+    }
+}
+
+/// -2^2 is -4, and 2^3^2 is 2^9. Only whole powers.
+fn power(mut r: Reader) -> f64 {
+    r.depth += 1
+    if r.depth > 100 {
+        r.bad = true
+        return 0.0
+    }
+    if peek(r) == '-' {
+        r.at += 1
+        let v = power(mut r)
+        r.depth -= 1
+        return 0.0 - v
+    }
+    let base = value(mut r)
+    let v = base
+    if peek(r) == '^' {
+        r.at += 1
+        r.signs += 1
+        let p = power(mut r)
+        if p < -400.0 || p > 400.0 || p != p.to_i64().to_f64() {
+            r.bad = true
+        } else {
+            let n = p.to_i64()
+            v = 1.0
+            for _ in 0..(if n < 0 { 0 - n } else { n }) { v = v * base }
+            if n < 0 {
+                if v == 0.0 { r.bad = true } else { v = 1.0 / v }
+            }
+        }
+    }
+    r.depth -= 1
+    v
+}
+
+fn value(mut r: Reader) -> f64 {
+    if r.bad { return 0.0 }
+    if peek(r) == '(' {
+        r.at += 1
+        let v = sum(mut r)
+        if peek(r) != ')' { r.bad = true }
+        r.at += 1
+        return v
+    }
+    let from = r.at
+    while (peek(r) >= '0' && peek(r) <= '9') || peek(r) == '.' { r.at += 1 }
+    let digits = std.text.from_utf8_lossy(r.text[from..r.at])
+    std.num.parse_f64(digits) catch { _ => {
+        r.bad = true
+        0.0
+    } }
+}
+
+/// Up to 10 decimals, fewer for large numbers; None for what is too large to be exact.
+fn show(v: f64) -> Option<str> {
+    let size = if v < 0.0 { 0.0 - v } else { v }
+    if !(size < 9000000000000000.0) { return .None }
+    let scale: i64 = 1
+    for _ in 0..10 {
+        if size * (scale * 10).to_f64() >= 900000000000000.0 { break }
+        scale = scale * 10
+    }
+    let all = (size * scale.to_f64() + 0.5).to_i64()
+    let out = if v < 0.0 && all > 0 { "-${all / scale}" } else { "${all / scale}" }
+    let rest = all % scale
+    if rest > 0 {
+        out.push(".")
+        while rest > 0 {
+            scale = scale / 10
+            out.push("${rest / scale}")
+            rest = rest % scale
+        }
+    }
+    .Some(out)
+}

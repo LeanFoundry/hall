@@ -1,0 +1,107 @@
+/// What the search window decides: the words of a query, which app fits best, and what was opened before.
+namespace core.search
+
+/// A query in lower case, cut at spaces.
+pub fn words(query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let low = std.text.lower(query)
+    for w in low.split(" ") {
+        let t = w.trim()
+        if t.len() > 0 { out.push(t.clone()) }
+    }
+    out
+}
+
+/// How well a name fits: 0 the same, 1 begins with the query, 2 a later word does, 3 the first letters of
+/// its words, 4 contains every word. -1 does not fit.
+pub fn fit(name: str, query: str) -> i64 {
+    let n = std.text.lower(name)
+    let want = words(query)
+    if want.len() == 0 { return -1 }
+    let whole = ""
+    for w in want {
+        if whole.len() > 0 { whole.push(" ") }
+        whole.push(w)
+    }
+    if n == whole { return 0 }
+    if n.starts_with(whole) { return 1 }
+    if n.contains(" ${whole}") { return 2 }
+    if whole.len() > 1 && initials(n).starts_with(whole) { return 3 }
+    for w in want {
+        if !n.contains(w) { return -1 }
+    }
+    4
+}
+
+fn initials(name: str) -> str {
+    let out: Vec<u8> = []
+    let start = true
+    for b in std.bytes.of_str(name) {
+        if start && b != ' ' { out.push(b) }
+        start = b == ' '
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Something opened from the search window before. The file keeps the latest first.
+pub struct Use { pub count: i64, pub key: str }
+
+const KEPT: u64 = 200
+
+pub fn parse_uses(text: str) -> Vec<Use> {
+    let out: Vec<Use> = []
+    for raw in text.split("\n") {
+        let line = raw.trim().clone()
+        let parts: Vec<str> = []
+        for p in line.split("|") { parts.push(p.clone()) }
+        if parts.len() != 2 || parts[1].len() == 0 { continue }
+        let count = std.num.parse_i64(parts[0]) ?? 0
+        if count > 0 && out.len() < KEPT { out.push(Use { count, key: parts[1].clone() }) }
+    }
+    out
+}
+
+pub fn show_uses(uses: [Use]) -> str {
+    let out = ""
+    for u in uses { out.push("${u.count}|${u.key}\n") }
+    out
+}
+
+pub fn count_of(uses: [Use], key: str) -> i64 {
+    for u in uses {
+        if u.key == key { return u.count }
+    }
+    0
+}
+
+pub fn used(uses: [Use], key: str) -> Vec<Use> {
+    let out: Vec<Use> = [Use { count: count_of(uses, key) + 1, key: key.clone() }]
+    for u in uses {
+        if u.key != key && out.len() < KEPT { out.push(Use { count: u.count, key: u.key.clone() }) }
+    }
+    out
+}
+
+/// Smaller stands higher: the fit leads, and enough uses pass one better fit.
+pub fn order(fit: i64, count: i64, length: u64) -> i64 {
+    let bonus = if count > 15 { 15 } else { count }
+    fit * 10000 - bonus * 1000 + length.to_i64()
+}
+
+/// A program file called by its name, such as cmd for cmd.exe, stands before apps that only contain the word.
+/// `best` is the order of the first app.
+pub fn leads(file: str, query: str, best: Option<i64>) -> bool {
+    let typed = std.text.lower(query).trim().clone()
+    if std.text.lower(file) != "${typed}.exe" { return false }
+    match best {
+        .Some(order) => order >= 20000
+        .None => true
+    }
+}
+
+/// The first row to show so that `selected` is visible among `rows` rows.
+pub fn scroll(top: u64, selected: u64, rows: u64) -> u64 {
+    if selected < top { return selected }
+    if selected >= top + rows { return selected + 1 - rows }
+    top
+}
