@@ -274,7 +274,7 @@ static unsigned __stdcall keep_stores(void *after_explorer) {
         ULONGLONG start = GetTickCount64();
         HANDLE on[] = { enough, run(stand_in, nullptr) };
         bool stop = WaitForMultipleObjects(on[1] ? 2 : 1, on, FALSE, on[1] ? INFINITE : 0) == WAIT_OBJECT_0;
-        if (stop && on[1]) TerminateProcess(on[1], 0);
+        if (stop && on[1]) TerminateProcess(on[1], 1); // as in end_all: with 0 Windows starts Explorer too, and ours only opens a folder
         if (on[1]) CloseHandle(on[1]);
         if (GetTickCount64() - start > 30000) pause = 1000;
         if (stop || WaitForSingleObject(enough, pause) == WAIT_OBJECT_0) return 0;
