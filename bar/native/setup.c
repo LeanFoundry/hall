@@ -80,12 +80,13 @@ static void photo_types(void) {
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
-// The Start menu entries of Task Manager, Disk usage and the photo viewer, which also give their buttons on the bar a name and an icon.
+// The Start menu entries of Task Manager, Disk usage, the photo viewer, the settings and the tuning window, which also give their buttons on the bar a name and an icon.
 void start_entries(void) {
     shortcut(L"Hall Task Manager", L"--tasks", L"Hall.Tasks", L"%SystemRoot%\\System32\\taskmgr.exe", 0, true);
     shortcut(L"Hall Disk Usage", L"--disk", L"Hall.Disk", L"%SystemRoot%\\System32\\imageres.dll", -36, true);
     shortcut(L"Hall Photos", L"--photo", L"Hall.Photo", L"%SystemRoot%\\System32\\imageres.dll", -72, true);
     shortcut(L"Hall Settings", L"--settings", L"Hall.Settings", L"%SystemRoot%\\System32\\shell32.dll", -16826, true);
+    shortcut(L"Hall Tuning", L"--tune", L"Hall.Tune", L"%SystemRoot%\\System32\\perfmon.exe", 0, true);
     photo_types();
 }
 

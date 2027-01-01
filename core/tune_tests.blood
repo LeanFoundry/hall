@@ -1,0 +1,136 @@
+namespace core.tune
+
+fn must(boxes: [Box], part: Part) -> Box {
+    if find(boxes, part) is .Some(b) { return b }
+    Box { part, x: -1, y: -1, width: 0, height: 0 }
+}
+
+fn all_on() -> Vec<i64> {
+    let out: Vec<i64> = []
+    for i in items() { out.push(if i.kind == .Service { 10 } else { 1 }) }
+    out
+}
+
+test "the groups are in order, and every service has a name and a way to start" {
+    let before: u64 = 0
+    for i in items() {
+        assert group(i.level) >= before
+        before = group(i.level)
+        if i.kind == .Service {
+            assert i.name.len() > 0
+            assert i.number == 2 || i.number == 3 || i.number == 5
+        }
+    }
+}
+
+test "protection is always in the danger group, and asks first" {
+    for i in items() {
+        assert (i.kind == .Shield) == (i.level == .Danger)
+        if i.level != .Space { assert (warning(i).len() > 0) == (i.level == .Danger && i.number != TAMPER) }
+    }
+}
+
+test "the steps for Tamper Protection say which way it goes" {
+    assert steps(true).contains("switch it off")
+    assert steps(true).contains("4.")
+    assert steps(false).contains("switch it on")
+    assert !steps(false).contains("4.")
+}
+
+test "one click changes only what is safe, and not what is off already" {
+    let all = items()
+    let states = all_on()
+    let list = safe(all, states, false)
+    assert list.len() == 7
+    for i in list { assert all[i].level == .Safe }
+    states[list[0]] = 4
+    states[list[1]] = -1
+    assert safe(all, states, false).len() == 5
+    let back = safe(all, states, true)
+    assert back.len() == 1
+    assert back[0] == list[0]
+}
+
+test "a service is on unless it is switched off" {
+    assert on(.Service, 2)
+    assert on(.Service, 3)
+    assert on(.Service, 13)
+    assert !on(.Service, 4)
+    assert !on(.Service, 12)
+    assert later(.Service, 12).len() > 0
+    assert later(.Service, 4) == ""
+    assert later(.Service, 10) == ""
+    assert on(.Shield, 1)
+    assert !on(.Plan, 0)
+}
+
+test "what counts only after a restart says so" {
+    assert !on(.Space, 2)
+    assert later(.Space, 2) == "Off after a restart"
+    assert on(.Space, 3)
+    assert later(.Space, 3) == "On after a restart"
+    assert later(.Space, 0) == ""
+    assert later(.Shield, 1) == ""
+}
+
+test "rows say which of them are for an administrator, and what deletes files asks first" {
+    let asks: u64 = 0
+    for i in items() {
+        assert guarded(i) == (i.kind != .Effect && i.kind != .Plan && !(i.kind == .Shield && i.number == TAMPER))
+        if i.level == .Space && warning(i).len() > 0 { asks += 1 }
+    }
+    assert asks == 1
+}
+
+test "what this PC does not have gets no row, and an empty group no title" {
+    let all = items()
+    let states = all_on()
+    states[1] = -1
+    for i in 0..all.len() { if all[i].level == .Power { states[i] = -1 } }
+    let rows = shown(states)
+    assert rows.len() == all.len() - 2
+    assert rows[1] == 2
+    let n = counts(all, rows)
+    assert n[0] == 6
+    assert n[1] == 0
+    assert n[2] == 4
+    assert n[3] == 5
+    assert n[4] == 5
+    let plan = layout(900, 700, 100, n, 0)
+    assert find(plan.boxes, .Group(1)) is .None
+    assert find(plan.boxes, .Row(19)) is .Some(_)
+    assert find(plan.boxes, .Row(20)) is .None
+}
+
+test "two columns in a wide window, one in a narrow one" {
+    let wide = layout(900, 700, 100, [7, 1, 0, 5, 4], 0)
+    let first = must(wide.boxes, .Row(0))
+    let second = must(wide.boxes, .Row(8))
+    assert first.y == second.y
+    assert first.x + first.width < second.x
+    let narrow = layout(500, 700, 100, [7, 1, 0, 5, 4], 0)
+    assert must(narrow.boxes, .Row(8)).x == must(narrow.boxes, .Row(0)).x
+    assert must(narrow.boxes, .Row(8)).y > must(narrow.boxes, .Row(7)).y + ROW
+}
+
+test "the last row can be reached, and the top row covers the rest" {
+    let plan = layout(500, 400, 200, [7, 1, 0, 5, 4], 999999)
+    let last = must(plan.boxes, .Row(16))
+    assert last.y + last.height < 400
+    assert last.y + last.height > 300
+    assert hit(plan.boxes, 100, 20) == .Some(.Top)
+    let thumb = must(plan.boxes, .Thumb)
+    assert thumb.y + thumb.height == 400
+}
+
+test "a click finds every switch and the button, and nothing between the columns" {
+    let plan = layout(900, 700, 100, [7, 1, 0, 5, 4], 0)
+    let all = stops(17, 7)
+    assert all.len() == 18
+    for part in all {
+        let b = must(plan.boxes, part)
+        assert hit(plan.boxes, b.x + b.width / 2, b.y + b.height / 2) == .Some(part)
+    }
+    assert hit(plan.boxes, 450, 300) is .None
+    assert stops(3, 0).len() == 3
+}

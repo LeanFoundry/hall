@@ -1,0 +1,295 @@
+/// hall --tune: switches for what Windows runs in the background, its effects, its power plan and its protection.
+/// A switch that is on means that Windows does it. What another program changes shows up here within a second.
+namespace bar
+
+struct Tune {
+    items: Vec<core.tune.Item>, states: Vec<i64>, rows: Vec<u64>, counts: Vec<u64>, admin: bool
+    width: i64, height: i64, scale: i64, theme: Theme, plan: core.tune.Plan, scroll: i64, grip: i64
+    hover: Option<core.tune.Part>, press: Option<core.tune.Part>, focus: Option<core.tune.Part>
+}
+
+/// Windows' sign for what needs an administrator.
+const SHIELD: i64 = 0xE7EF
+
+/// Beside the place of an item: what a window that was started again as administrator does first.
+const SAFE_OFF: i64 = 100
+const SAFE_ON: i64 = 101
+
+fn tune_path() -> str needs { std.sys.Env } { "${folder()}\\tune.txt" }
+
+/// `first`: what the window before this one was asked to do and could not without an administrator, or -1.
+fn tune(again: bool, first: i64) needs { Host, std.sys.Env, std.sys.Fs } {
+    let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+    if core.files.parse(std.sys.Fs.read_text(tune_path()) catch { _ => "" }).window is .Some(w) {
+        at = info_of(w)
+    }
+    if !Host.tune_start(at, again) { return }
+    let s = Tune {
+        items: core.tune.items(), states: [], rows: [], counts: [], admin: Host.tune_admin(-1)
+        width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }
+        plan: core.tune.Plan { boxes: [], length: 0, screen: 0 }, scroll: 0, grip: 0
+        hover: .None, press: .None, focus: .None
+    }
+    load_tune(mut s)
+    let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+    while s.width == 0 && Host.next(mut ev, 1000) { on_tune(mut s, ev) }
+    Host.tune_open(at.scale < 0)
+    if s.admin && (first == SAFE_OFF || first == SAFE_ON) { change_safe(mut s, first == SAFE_ON) } else if s.admin && first >= 0 && first.to_u64() < s.items.len() { change_item(mut s, first.to_u64()) }
+    loop {
+        if !Host.next(mut ev, 1000) {
+            load_tune(mut s)
+            continue
+        }
+        if ev.kind == EV_QUIT { break }
+        on_tune(mut s, ev)
+    }
+    Host.frame_place(mut at)
+    let place = place_of_window(at)
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(tune_path(), core.files.show(core.files.Settings { pins: [], window: .Some(place) })) catch { _ => {} }
+}
+
+/// Reads from Windows what is on, and draws when something is different.
+fn load_tune(mut s: Tune) needs { Host } {
+    let now: Vec<i64> = []
+    for i in s.items {
+        let state = match i.kind {
+            .Service => Host.tune_service(std.bytes.of_str(i.name))
+            .Effect => Host.tune_effect(i.number.to_i32(), -1)
+            .Plan => Host.tune_plan(-1)
+            .Space => Host.tune_space(i.number.to_i32())
+            .Shield => Host.tune_shield(i.number.to_i32())
+        }
+        now.push(state.to_i64())
+    }
+    if now == s.states { return }
+    s.states = now
+    s.rows = core.tune.shown(s.states)
+    s.counts = core.tune.counts(s.items, s.rows)
+    place_tune(mut s)
+}
+
+/// Returns 0 done, 1 only for an administrator, 2 failed, 3 the user has to switch Tamper Protection, 4 this PC cannot.
+fn switch_item(s: Tune, at: u64, want: bool) -> i32 needs { Host } {
+    let item = s.items[at]
+    let to: i32 = if want { 1 } else { 0 }
+    match item.kind {
+        .Service => Host.tune_service_set(std.bytes.of_str(item.name), want, item.number.to_i32())
+        .Effect => if Host.tune_effect(item.number.to_i32(), to) == to { 0 } else { 2 }
+        .Plan => if Host.tune_plan(to) == to { 0 } else { 2 }
+        .Space => Host.tune_space_set(item.number.to_i32(), want)
+        .Shield => Host.tune_shield_set(item.number.to_i32(), want)
+    }
+}
+
+fn change_item(mut s: Tune, at: u64) needs { Host } {
+    if s.states[at] < 0 { return }
+    let want = !core.tune.on(s.items[at].kind, s.states[at])
+    let code = switch_item(s, at, want)
+    load_tune(mut s)
+    if code == 1 && !s.admin { let _ = Host.tune_admin(at.to_i32()) } else if code == 3 {
+        // Only Tamper Protection itself can be off here: Defender's switch is free then.
+        let guarded = s.items[at].number != core.tune.TAMPER || !want
+        if Host.tune_ask(std.bytes.of_str(core.tune.steps(guarded)), true) {
+            Host.open(std.bytes.of_str("windowsdefender://threatsettings"), 0)
+        }
+    } else if code == 4 {
+        let _ = Host.tune_ask(std.bytes.of_str("This PC cannot do that: its firmware has no \"${s.items[at].title}\"."), false)
+    } else if code != 0 {
+        let _ = Host.tune_ask(std.bytes.of_str("Windows did not let Hall switch \"${s.items[at].title}\" ${if want { "on" } else { "off" }}."), false)
+    }
+}
+
+fn change_safe(mut s: Tune, want: bool) needs { Host } {
+    let failed = ""
+    for at in core.tune.safe(s.items, s.states, want) {
+        let code = switch_item(s, at, want)
+        if code == 1 && !s.admin {
+            // The next window does all of it.
+            let _ = Host.tune_admin((if want { SAFE_ON } else { SAFE_OFF }).to_i32())
+            return
+        }
+        if code != 0 { failed.push("\n${s.items[at].title}") }
+    }
+    load_tune(mut s)
+    if failed.len() > 0 { let _ = Host.tune_ask(std.bytes.of_str("Windows did not let Hall switch these:\n${failed}"), false) }
+}
+
+fn press_tune(mut s: Tune, part: core.tune.Part) needs { Host } {
+    match part {
+        .Minimize => Host.frame_do(0)
+        .Maximize => Host.frame_do(1)
+        .Close => Host.frame_do(2)
+        .All => {
+            let want = core.tune.safe(s.items, s.states, false).len() == 0
+            change_safe(mut s, want)
+        }
+        .Row(i) => {
+            if i >= s.rows.len() { return }
+            let at = s.rows[i]
+            let question = core.tune.warning(s.items[at])
+            if question.len() > 0 && core.tune.on(s.items[at].kind, s.states[at]) && !Host.tune_ask(std.bytes.of_str(question), true) { return }
+            change_item(mut s, at)
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- events
+
+fn on_tune(mut s: Tune, ev: Event) needs { Host } {
+    let x = ev.x.to_i64()
+    let y = ev.y.to_i64()
+    if ev.kind == EV_SIZE {
+        s.width = x
+        s.height = y
+        s.scale = ev.data
+        Host.theme(true, mut s.theme)
+        place_tune(mut s)
+    } else if ev.kind == EV_KEY {
+        on_tune_key(mut s, ev)
+    } else if ev.kind == EV_MOVE || ev.kind == EV_LEAVE {
+        if s.press == .Some(.Thumb) && ev.kind == EV_MOVE {
+            if core.tune.find(s.plan.boxes, .Thumb) is .Some(b) {
+                s.scroll = core.settings.dragged(y - s.grip - tp(s, core.tune.TOP), b.height, s.plan.length, s.plan.screen)
+                place_tune(mut s)
+            }
+            return
+        }
+        let part: Option<core.tune.Part> = if ev.kind == EV_MOVE { core.tune.hit(s.plan.boxes, x, y) } else { .None }
+        if part == s.hover { return }
+        s.hover = part
+        draw_tune(s)
+    } else if ev.kind == EV_DOWN {
+        s.press = core.tune.hit(s.plan.boxes, x, y)
+        s.focus = .None
+        if core.tune.find(s.plan.boxes, .Thumb) is .Some(b) {
+            s.grip = y - b.y
+            if s.press == .Some(.Track) {
+                s.scroll += if y < b.y { 0 - s.plan.screen } else { s.plan.screen }
+                place_tune(mut s)
+            }
+        }
+    } else if ev.kind == EV_UP {
+        let held = s.press
+        s.press = .None
+        let .Some(part) = held else { return }
+        if core.tune.hit(s.plan.boxes, x, y) == held { press_tune(mut s, part) }
+    } else if ev.kind == EV_WHEEL {
+        let step = tp(s, core.tune.ROW * 2)
+        s.scroll += if ev.data > 0 { 0 - step } else { step }
+        place_tune(mut s)
+    }
+}
+
+/// Tab and the arrows go from switch to switch, Space and Enter press it, Escape closes the window.
+fn on_tune_key(mut s: Tune, ev: Event) needs { Host } {
+    if ev.x == 0x1B {
+        Host.frame_do(2)
+        return
+    }
+    if ev.x == 0x0D || ev.x == 0x20 {
+        if s.focus is .Some(part) { press_tune(mut s, part) }
+        return
+    }
+    if s.rows.len() == 0 { return }
+    let all = core.tune.stops(s.rows.len(), s.counts[0])
+    let back = ev.x == 0x25 || ev.x == 0x26 || (ev.x == 0x09 && ev.data & HELD_SHIFT != 0)
+    let next: u64 = if back { all.len() - 1 } else { 0 }
+    if s.focus is .Some(now) {
+        for i in 0..all.len() { if all[i] == now { next = (if back { i + all.len() - 1 } else { i + 1 }) % all.len() } }
+    }
+    s.focus = .Some(all[next])
+    if core.tune.find(s.plan.boxes, all[next]) is .Some(b) {
+        let top = tp(s, core.tune.TOP + core.tune.TITLE)
+        if b.y < top { s.scroll -= top - b.y }
+        if b.y + b.height > s.height { s.scroll += b.y + b.height - s.height }
+    }
+    place_tune(mut s)
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn tp(s: Tune, v: i64) -> i64 { core.metrics.px(v, s.scale) }
+
+fn place_tune(mut s: Tune) needs { Host } {
+    if s.width == 0 { return }
+    s.plan = core.tune.layout(s.width, s.height, s.scale, s.counts, s.scroll)
+    s.scroll = core.settings.held(s.scroll, s.plan.length, s.plan.screen)
+    if core.tune.find(s.plan.boxes, .Minimize) is .Some(small) {
+        if core.tune.find(s.plan.boxes, .Maximize) is .Some(big) { Host.frame_caption(0, small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32()) }
+    }
+    Host.frame_title(std.bytes.of_str("Hall Tuning"), s.theme.light != 0)
+    draw_tune(s)
+}
+
+fn draw_tune(s: Tune) needs { Host } {
+    if s.width == 0 { return }
+    let c = colors(s.theme)
+    let titles: Vec<str> = ["Safe to switch off", "Power", "Disk space: each keeps room for itself", "Caution: something stops working", "Danger: less protection"]
+    let marks: [u32; 5] = [0xFF2EA043, 0xFF8A8A8A, 0xFFE09B13, 0xFFE09B13, 0xFFE5484D]
+    let top = tp(s, core.tune.TOP)
+    let title = tp(s, core.tune.TITLE)
+    let dot = tp(s, 10)
+    Host.panel_size(s.width.to_i32(), s.height.to_i32())
+    fill(PANEL, 0, 0, s.width, s.height, 0, c.back)
+    for b in s.plan.boxes {
+        if b.part is .Group(g) {
+            fill(PANEL, b.x, b.y + (title - dot) / 2, dot, dot, dot / 2, marks[g])
+            Host.text(PANEL, (b.x + dot + tp(s, 8)).to_i32(), b.y.to_i32(), (b.width - dot - tp(s, 8)).to_i32(), title.to_i32(), tp(s, 14).to_i32(), 1, 0, c.text, std.bytes.of_str(titles[g]))
+            fill(PANEL, b.x, b.y + title, b.width, b.height - title, tp(s, 6), c.hover)
+        }
+    }
+    for b in s.plan.boxes {
+        if b.y + b.height <= top || b.y >= s.height { continue }
+        if b.part is .Row(i) { tune_row(s, c, b, i) }
+        if b.part == .All {
+            fill(PANEL, b.x, b.y, b.width, b.height, tp(s, 4), c.accent)
+            if s.hover == .Some(.All) { fill(PANEL, b.x, b.y, b.width, b.height, tp(s, 4), c.active) }
+            if s.focus == .Some(.All) { fill(PANEL, b.x + tp(s, 8), b.y + b.height - tp(s, 4), b.width - tp(s, 16), tp(s, 2), tp(s, 1), on_accent(c)) }
+            label(PANEL, b.x, b.y, b.width, b.height, tp(s, 12), 1, on_accent(c), if core.tune.safe(s.items, s.states, false).len() == 0 { "Switch all on" } else { "Switch all off" })
+            if !s.admin { symbol(PANEL, b.x + tp(s, 8), b.y, tp(s, 16), b.height, tp(s, 14), on_accent(c), SHIELD) }
+        }
+    }
+    if core.tune.find(s.plan.boxes, .Thumb) is .Some(b) {
+        let wide = tp(s, if s.hover == .Some(.Thumb) || s.press == .Some(.Thumb) { 8 } else { 4 })
+        fill(PANEL, b.x + (b.width - wide) / 2, b.y + tp(s, 2), wide, b.height - tp(s, 4), wide / 2, c.dim)
+    }
+    fill(PANEL, 0, 0, s.width, top, 0, c.back)
+    label(PANEL, tp(s, 20), 0, s.width - tp(s, 20 + 42 * 3), top, tp(s, 12), 0, c.text, if s.admin { "Hall Tuning     Administrator" } else { "Hall Tuning     Not administrator: Windows asks for one where there is a shield" })
+    for b in s.plan.boxes {
+        let hot = s.hover == .Some(b.part)
+        let code: i64 = match b.part {
+            .Minimize => 0xE921
+            .Maximize => if Host.frame_full() { 0xE923 } else { 0xE922 }
+            .Close => 0xE8BB
+            _ => 0
+        }
+        if code == 0 { continue }
+        let red = hot && b.part == .Close
+        if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, if red { 0xFFC42B1C } else { c.active }) }
+        symbol(PANEL, b.x, b.y, b.width, b.height, tp(s, 10), if red { 0xFFFFFFFF } else { c.text }, code)
+    }
+    Host.present(PANEL)
+}
+
+/// A row: its symbol, its name over what it is for, and its switch.
+fn tune_row(s: Tune, c: Colors, b: core.tune.Box, i: u64) needs { Host } {
+    let item = s.items[s.rows[i]]
+    let state = s.states[s.rows[i]]
+    let held = s.focus == .Some(b.part)
+    if held || s.hover == .Some(b.part) { fill(PANEL, b.x, b.y, b.width, b.height, tp(s, 6), c.hover) }
+    if held { fill(PANEL, b.x + tp(s, 2), b.y + tp(s, 12), tp(s, 3), b.height - tp(s, 24), tp(s, 1), c.accent) }
+    symbol(PANEL, b.x + tp(s, 12), b.y, tp(s, 20), b.height, tp(s, 16), c.text, item.glyph)
+    let right = b.x + b.width - tp(s, 12)
+    draw_switch(right, b.y, b.height, s.scale, core.tune.on(item.kind, state), c)
+    let left = b.x + tp(s, 44)
+    let locked = !s.admin && core.tune.guarded(item)
+    let wide = right - tp(s, if locked { 72 } else { 48 }) - left
+    if locked { symbol(PANEL, right - tp(s, 62), b.y, tp(s, 18), b.height, tp(s, 14), c.dim, SHIELD) }
+    let later = core.tune.later(item.kind, state)
+    let line = tp(s, 18)
+    let y = b.y + (b.height - line * 2) / 2
+    label(PANEL, left, y, wide, line, tp(s, 13), 0, c.text, item.title)
+    label(PANEL, left, y + line, wide, line, tp(s, 12), 0, c.dim, if locked && (held || s.hover == .Some(b.part)) { "Only as administrator: Windows asks for one" } else if later.len() > 0 { later } else { item.note })
+}

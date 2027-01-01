@@ -20,7 +20,8 @@ size_t wb_program_name(const uint8_t *path, size_t len, uint8_t *out, size_t cap
     return narrow(name, out, cap);
 }
 
-static bool before(MSG *m) {
+// The keys of a window full of switches; the tuning window has the same.
+bool switch_keys(MSG *m) {
     if (m->message != WM_KEYDOWN) return false;
     int key = (int)m->wParam;
     bool again = m->lParam & 1 << 30, press = key == VK_SPACE || key == VK_RETURN || key == VK_ESCAPE;
@@ -40,7 +41,7 @@ bool wb_settings_start(const BarInfo *at) {
         SetForegroundWindow(open);
         return false;
     }
-    frame_make(&(Frame){ SETTINGS_CLASS, L"Hall.Settings", SIID_SETTINGS, 860, 660, 400, 320, before, message, field_message }, at);
+    frame_make(&(Frame){ SETTINGS_CLASS, L"Hall.Settings", SIID_SETTINGS, 860, 660, 400, 320, switch_keys, message, field_message }, at);
     return true;
 }
 

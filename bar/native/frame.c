@@ -1,4 +1,4 @@
-// A normal window whose title bar Blood draws, with up to two text fields. The file manager, Task Manager, Disk usage, the photo viewer and the settings are built on it.
+// A normal window whose title bar Blood draws, with up to two text fields. The file manager, Task Manager, Disk usage, the photo viewer, the settings and the tuning window are built on it.
 #include "host.h"
 #include <dwmapi.h>
 #include <propkey.h>

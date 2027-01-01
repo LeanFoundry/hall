@@ -68,6 +68,15 @@ bool __wrap_wb_tasks_ask(const uint8_t *text, size_t n) { fprintf(stderr, "ask %
 void __wrap_wb_tasks_run(void) { say("run", 0, 0); }
 void __wrap_wb_tasks_properties(const uint8_t *path, size_t n) { fprintf(stderr, "properties %.*s\n", (int)n, path); fflush(stderr); }
 bool __wrap_wb_disk_admin(int32_t letter) { if (letter) say("disk_admin", letter, 0); return false; }
+int32_t __wrap_wb_tune_service_set(const uint8_t *name, size_t n, bool on, int32_t usual) { fprintf(stderr, "tune_service %d %d %.*s\n", on, usual, (int)n, name); fflush(stderr); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
+int32_t __real_wb_tune_effect(int32_t, int32_t);
+int32_t __wrap_wb_tune_effect(int32_t which, int32_t want) { if (want < 0) return __real_wb_tune_effect(which, want); say("tune_effect", which, want); return want; }
+int32_t __real_wb_tune_plan(int32_t);
+int32_t __wrap_wb_tune_plan(int32_t want) { if (want < 0) return __real_wb_tune_plan(want); say("tune_plan", want, 0); return want; }
+int32_t __wrap_wb_tune_space_set(int32_t which, bool on) { say("tune_space", which, on); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
+int32_t __wrap_wb_tune_shield_set(int32_t which, bool on) { say("tune_shield", which, on); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
+bool __wrap_wb_tune_ask(const uint8_t *text, size_t n, bool) { fprintf(stderr, "ask %.*s\n", (int)n, text); fflush(stderr); return getenv("DRY_YES"); }
+bool __wrap_wb_tune_admin(int32_t what) { if (what >= 0) say("tune_admin", what, 0); return false; }
 int32_t __wrap_wb_photo_do(int32_t i, int32_t what) { say("photo_do", i, what); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
 void __wrap_wb_photo_full(bool on) { say("photo_full", on, 0); }
 void __wrap_wb_panels_do(int32_t, int32_t what, int32_t value) { say("panels_do", what, value); }

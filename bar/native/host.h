@@ -94,6 +94,9 @@ bool as_admin(const wchar_t *parameters);
 int32_t wb_tasks_startups(void);
 bool startup_on(int i, const wchar_t **command, bool *file);
 
+// settings.c
+bool switch_keys(MSG *m);
+
 // setup.c
 void start_entries(void);
 

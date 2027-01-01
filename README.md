@@ -23,16 +23,17 @@ You need Windows 11 on x86-64 with AVX2 (Intel Haswell, AMD Zen or newer).
 5. Run `hall.exe --live` to have it take the taskbar's place.
 6. In its settings, switch on **Start when I sign in** and **Open folders with Hall** if you like them.
 
-Hall needs no administrator rights and writes only to your own user account.
+Hall needs no administrator rights and writes only to your own user account, except for what you switch in `hall --tune`.
 
 ### Remove
 
-Switch off **Start when I sign in**, **Open folders with Hall** and **Replace Explorer from the next sign-in** in the settings first. Then run `hall.exe --quit`, which brings the Windows taskbar back, and in PowerShell:
+Switch off **Start when I sign in**, **Open folders with Hall** and **Replace Explorer from the next sign-in** in the settings first, and switch on again in `hall --tune` what you switched off there. Then run `hall.exe --quit`, which brings the Windows taskbar back, and in PowerShell:
 
 ```powershell
 Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hall *.lnk"
 Remove-Item -Recurse HKCU:\Software\Classes\Hall.Photo
 Remove-Item -Recurse "$env:APPDATA\Hall"
+Remove-Item -Recurse HKLM:\SOFTWARE\Hall    # as administrator, if you used hall --tune
 ```
 
 Last, delete the folder with the program.
@@ -52,6 +53,7 @@ Last, delete the folder with the program.
 | `hall --desktop` | Shows Hall's desktop in a window, to look at it while Explorer draws the real one. |
 | `hall --shell now` | Takes the place of Explorer until you sign out. |
 | `hall --settings` | Tray icons, bar items and height. In the Start menu and the bar's menu too. |
+| `hall --tune` | Switches off what slows Windows down. In the Start menu too. |
 | `hall --quit` | Closes the bar and the search window. |
 
 ## Bar and settings
@@ -110,6 +112,25 @@ Processes by app, performance, startup apps, services and details, read once a s
 | Ctrl+F | Filter by name |
 | Left, Right | Close or open an app's processes |
 | Delete | End the task, or switch the startup app or service |
+
+## Tuning
+
+`hall --tune` has a switch for each thing Windows does; services, the page file, the Recycle Bin, the power plan and the firewall come back the way they were before. A shield marks what needs an administrator: Windows asks at the click, and the new window does that click.
+
+| Group | Switches |
+| --- | --- |
+| **Safe to switch off** | Diagnostic data, Health and optimized experiences, Compatibility Assistant, link tracking, offline maps, transparency, animations. **Switch all off** does all of them at once; when all are off, the button switches them all on. |
+| **Power** | The plan High performance. |
+| **Disk space** | The page file (swap), hibernation with its Fast Startup, a Recycle Bin of more than 100 MB for each drive, and new restore points. The page file goes or comes at the next restart. |
+| **Caution** | Windows Search index, SysMain, compatibility inventory, printing, game recording. Each row says what stops working. |
+| **Danger** | Tamper Protection, Defender's real-time protection, the firewall, automatic updates, memory integrity. Hall asks before it switches one off. |
+
+Defender stays on while Windows' Tamper Protection is on, and no program can switch that off. Its row shows the steps and opens the right page of Windows Security:
+
+1. Scroll down to **Tamper Protection** and switch it off. It needs no restart.
+2. Switch **Defender real-time protection** off in Hall.
+
+Memory integrity changes after a restart. `%APPDATA%\Hall\tune.txt` keeps the window's place, and `HKLM\SOFTWARE\Hall\Tuning` how the services, the page file and the firewall were.
 
 ## Disk usage
 
@@ -206,6 +227,7 @@ build/snip_test.exe           # pictures of the screen
 build/clips_test.exe          # the list of copied texts
 build/media_test.exe          # the program that plays
 build/devices_test.exe        # the icons for Bluetooth and for removing a device
+build/tune_test.exe           # switching off and on again, on a service and registry keys of its own; run it as administrator
 ```
 
 `core/` decides sizes, layout, grouping and settings. `bar/*.blood` is the event loop and drawing. `bar/native/` talks to Windows.
