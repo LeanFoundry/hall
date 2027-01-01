@@ -76,11 +76,29 @@ static void entries(void) {
     check(!wcscmp(ran, L"first;!late;"), "nothing twice");
 }
 
+static void giving_way(void) {
+    HANDLE self = OpenProcess(SYNCHRONIZE, FALSE, GetCurrentProcessId()), ended;
+    HWND one = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    HWND two = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    check(!gave_way(self, one, two, 300), "Explorer with its taskbar and desktop is still there");
+    DestroyWindow(one);
+    check(!gave_way(self, one, two, 300), "and with its desktop alone");
+    DestroyWindow(two);
+    check(gave_way(self, one, two, 300), "without both it has made room, though its process goes on");
+    CloseHandle(self);
+    one = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    ended = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+    check(gave_way(ended, one, one, 300), "a process that has ended");
+    CloseHandle(ended);
+    DestroyWindow(one);
+}
+
 int main(void) {
     CoInitialize(nullptr);
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTestShell");
     programs();
     entries();
+    giving_way();
     check(running(L"session_test.exe", nullptr, 0) && !running(L"no such program.exe", nullptr, 0), "programs of this session");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTestShell");
     printf("%d checks, %d failed\n", checks, failed);

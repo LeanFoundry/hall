@@ -205,6 +205,15 @@ static bool start_explorer(void) {
     return explorer_taskbar();
 }
 
+// Waits until Explorer has left the screen. Its process may go on for long after its taskbar and desktop are gone.
+static bool gave_way(HANDLE process, HWND taskbar, HWND desktop, DWORD ms) {
+    for (ULONGLONG end = GetTickCount64() + ms; GetTickCount64() < end;) {
+        if (WaitForSingleObject(process, 100) == WAIT_OBJECT_0) return true;
+        if (!IsWindow(taskbar) && !IsWindow(desktop)) return true;
+    }
+    return false;
+}
+
 // The same as "Exit Explorer" in the menu of its taskbar: Windows does not start it again by itself.
 static bool end_explorer(void) {
     enum { EXIT_EXPLORER = WM_USER + 436 };
@@ -214,8 +223,9 @@ static bool end_explorer(void) {
     GetWindowThreadProcessId(h, &pid);
     HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
     if (!p) return false;
+    HWND desktop = GetShellWindow();
     PostMessageW(h, EXIT_EXPLORER, 0, 0);
-    bool gone = WaitForSingleObject(p, 15000) == WAIT_OBJECT_0;
+    bool gone = gave_way(p, h, desktop, 15000);
     CloseHandle(p);
     return gone;
 }
@@ -223,8 +233,9 @@ static bool end_explorer(void) {
 // ---------------------------------------------------------------- the guard
 
 // One guard at a time: the next one waits until the last has given the taskbar back.
+static HANDLE one;
+
 bool wb_guard(void) {
-    static HANDLE one;
     if (!one) one = CreateMutexW(nullptr, FALSE, L"HallGuard");
     DWORD got = WaitForSingleObject(one, 30000);
     return got == WAIT_OBJECT_0 || got == WAIT_ABANDONED;
@@ -258,7 +269,8 @@ bool wb_shell_begin(bool now) {
     if (!wb_guard()) return false;
     if (!end_explorer()) {
         own_line(L"--live", line);
-        HANDLE p = had_bar ? run(line, nullptr) : nullptr; // waits until this guard has ended
+        ReleaseMutex(one); // the bar comes back while the message below is open
+        HANDLE p = had_bar ? run(line, nullptr) : nullptr;
         if (p) CloseHandle(p);
         MessageBoxW(nullptr, L"Explorer did not close, so Windows stays as it was.", L"Hall", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
         return false;
