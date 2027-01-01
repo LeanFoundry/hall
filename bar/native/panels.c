@@ -479,6 +479,7 @@ bool wb_panels_news(void) {
     sqlite3_stmt *q = nullptr;
     int64_t last = newest;
     bool first = version < 0;
+    if (!alone) return false; // Explorer shows them
     if (!written(&version)) return false;
     if (!db_prepare(db, "select max(ArrivalTime) from Notification where Type = 'toast'", -1, &q, nullptr) && db_step(q) == DB_ROW) last = db_number(q, 0);
     db_end(q);

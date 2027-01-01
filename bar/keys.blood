@@ -49,6 +49,29 @@ fn on_shortcut(mut s: State, which: i32) needs { Host, std.sys.Env, std.sys.Fs }
     }
 }
 
+/// How long the volume stays on the screen after its key, in ms.
+const TOLD_MS: i64 = 1500
+
+fn on_media(mut s: State, key: i32) needs { Host } {
+    if key == 18 {
+        Host.open(std.bytes.of_str("calc.exe"), 0)
+        return
+    }
+    if key < 8 || key > 10 {
+        Host.media(key)
+        return
+    }
+    if s.status.volume < 0 { return }
+    if key == 8 { Host.toggle_mute() } else { Host.set_volume(core.status.wheel_volume(s.status.volume.to_i64(), if key == 10 { 120 } else { -120 }).to_i32()) }
+    load_status(mut s)
+    if is_view(s.panel) { return }
+    if slot_of(s, Spot { surface: 0, part: .Volume }) is .Some(slot) {
+        let text = tip(s, .Volume)
+        show_tip(mut s, 0, slot, text)
+        s.since = Host.now() + TOLD_MS
+    }
+}
+
 fn place_of(window: i64) -> BarInfo needs { Host } {
     let p = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
     Host.window_place(window, mut p)

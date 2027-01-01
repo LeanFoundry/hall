@@ -20,6 +20,9 @@ size_t __wrap_wb_clip(int32_t i, uint8_t *out, size_t) {
 }
 void __wrap_wb_clip_paste(int32_t i) { say("paste", i, 0); }
 void __wrap_wb_clips_clear(void) { say("clips_clear", 0, 0); }
+void __wrap_wb_media(int32_t key) { say("media", key, 0); }
+// DRY_NEWS: a notification comes with the third look. DRY_KEYS: the media keys are heard as without Explorer.
+bool __wrap_wb_panels_news(void) { static int looks; if (getenv("DRY_KEYS")) alone = true; return getenv("DRY_NEWS") && ++looks == 3; }
 void __wrap_wb_next_language(void) { say("next_language", 0, 0); }
 void __wrap_wb_win_key(int32_t key) { say("win_key", key, 0); }
 void __wrap_wb_set_volume(int32_t percent) { say("volume", percent, 0); }

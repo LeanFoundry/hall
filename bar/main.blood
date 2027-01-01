@@ -187,6 +187,8 @@ fn handle(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
         s.dirty = true
     } else if ev.kind == EV_HOTKEY {
         on_shortcut(mut s, ev.x)
+    } else if ev.kind == EV_MEDIA {
+        on_media(mut s, ev.x)
     } else if ev.surface == PANEL {
         if is_view(s.panel) { on_view(mut s, ev) } else { on_panel(mut s, ev) }
     } else if ev.surface >= 0 && ev.surface.to_u64() < s.bars.len() {
@@ -227,6 +229,10 @@ fn settle(mut s: State) needs { Host } {
     }
     if is_view(s.panel) {
         settle_view(mut s)
+        return
+    }
+    if s.panel == .Closed && Host.panels_news() {
+        open_view(mut s, .Toast, 0)
         return
     }
     let .Some(at) = s.hover else {

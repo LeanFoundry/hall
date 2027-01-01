@@ -33,6 +33,8 @@ pub const EV_PICK: i32 = 21
 pub const EV_GO: i32 = 22
 /// From the settings window, to the bar and the search window: read `bar.txt` again.
 pub const EV_CONFIG: i32 = 23
+/// To the bar: a key for the volume or for what plays. x is its number in WM_APPCOMMAND.
+pub const EV_MEDIA: i32 = 24
 
 @repr(C) @derive(Copy)
 pub struct BarInfo { pub x: i32, pub y: i32, pub width: i32, pub height: i32, pub scale: i32 }
@@ -96,6 +98,7 @@ pub extern service Host {
     fn window_there(window: i64) -> bool = "wb_window_there"
     fn work(i: i32, mut out: BarInfo) = "wb_work"
     fn next_language() = "wb_next_language"
+    fn media(key: i32) = "wb_media"
     fn snip(whole: bool) = "wb_snip"
     fn clips_on(want: i32) -> bool = "wb_clips_on"
     fn clips() -> i32 = "wb_clips"

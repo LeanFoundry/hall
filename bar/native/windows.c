@@ -51,6 +51,7 @@ bool windows_message(UINT m, WPARAM wp, LPARAM lp) {
     if (!shell_hook || m != shell_hook) return false;
     windows_dirty = true;
     if (wp == HSHELL_FLASH) emit(EV_FLASH, -1, 0, 0, lp);
+    if (wp == HSHELL_APPCOMMAND && alone) emit(EV_MEDIA, -1, GET_APPCOMMAND_LPARAM(lp), 0, 0);
     if (wp == HSHELL_REDRAW) {
         Window *w = find((HWND)lp);
         if (w) w->icon_stale = true; // a new title often comes with a new icon

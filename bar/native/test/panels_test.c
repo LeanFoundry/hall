@@ -70,6 +70,8 @@ int main(void) {
     check(wb_panels_join(-1, nullptr, 0) == 2, "no network to join");
     printf("%d adapters, %d networks, Wi-Fi state %d\n", adapters, networks, wb_panels_wifi());
 
+    check(!wb_panels_news(), "no pop-ups of our own beside Explorer");
+    alone = true;
     wb_panels_news();
     if (send_note(L"<toast launch='x'><visual><binding template='ToastGeneric'><text>Hall test</text></binding></visual></toast>", L"one")) {
         bool news = false;

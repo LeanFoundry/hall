@@ -55,7 +55,7 @@ jobs:
           mkdir -p /c/hall/build /c/hall/index
           cd /c/hall
           failed=0
-          for t in clips desktop disk host keys panels photo session setup snip tasks tray; do
+          for t in clips desktop disk host keys media panels photo session setup snip tasks tray; do
               echo "$t"
               timeout 120 "$GITHUB_WORKSPACE/build/${t}_test.exe" || failed=1
           done

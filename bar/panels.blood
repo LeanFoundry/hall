@@ -49,7 +49,7 @@ pub fn no_view() -> View {
 
 const LINKS: [str; 5] = ["ms-settings:sound", "ms-settings:network", "ms-settings:powersleep", "ms-settings:notifications", "ms-settings:privacy-location"]
 
-pub fn is_view(p: Panel) -> bool { p == .Sound || p == .Network || p == .Battery || p == .Calendar || p == .Clipboard || p == .Emoji }
+pub fn is_view(p: Panel) -> bool { p == .Sound || p == .Network || p == .Battery || p == .Calendar || p == .Clipboard || p == .Emoji || p == .Toast }
 
 fn item_text(i: u64, field: i32) -> str needs { Host } {
     // A notification may be 5 KB long and carries its words near the start.
@@ -84,6 +84,7 @@ pub fn load_view(mut s: State) needs { Host } {
         .Battery => battery_lines(s)
         .Clipboard => clipboard_lines()
         .Emoji => emoji_lines()
+        .Toast => toast_lines()
         _ => calendar_lines()
     }
     s.view.lines = lines
@@ -188,22 +189,30 @@ fn battery_lines(s: State) -> Vec<Line> needs { Host } {
     out
 }
 
+fn note_line(i: u64) -> Line needs { Host } {
+    let t = core.toast.parse(item_text(i, 2))
+    let l = line(.Note, .Item(i), if t.title.len() > 0 { t.title } else { item_text(i, 0) })
+    let r = item_row(i)
+    l.body = t.body.clone()
+    l.note = "${item_text(i, 0)}  ${core.panels.ago(r.value.to_i64())}"
+    l.icon = r.icon
+    l.side = 0xE8BB
+    l
+}
+
+fn toast_lines() -> Vec<Line> needs { Host } {
+    let out: Vec<Line> = []
+    if Host.panels_load(2) > 0 { out.push(note_line(0)) }
+    out
+}
+
 fn calendar_lines() -> Vec<Line> needs { Host } {
     let out: Vec<Line> = [line(.Month, .Nothing, "")]
     let n = Host.panels_load(2).to_u64()
     let head = line(.Title, if n > 0 { .Clear } else { .Nothing }, if n > 0 { "Notifications" } else { "No notifications" })
     if n > 0 { head.note = "Clear all" }
     out.push(head)
-    for i in 0..n {
-        let t = core.toast.parse(item_text(i, 2))
-        let l = line(.Note, .Item(i), if t.title.len() > 0 { t.title } else { item_text(i, 0) })
-        let r = item_row(i)
-        l.body = t.body.clone()
-        l.note = "${item_text(i, 0)}  ${core.panels.ago(r.value.to_i64())}"
-        l.icon = r.icon
-        l.side = 0xE8BB
-        out.push(l)
-    }
+    for i in 0..n { out.push(note_line(i)) }
     out.push(link(3, "Notification settings"))
     out
 }
@@ -622,10 +631,10 @@ fn press(mut s: State, h: Hot) needs { Host } {
             load_view(mut s)
         }
         .Item(i) => {
-            if s.panel == .Calendar {
+            if s.panel == .Calendar || s.panel == .Toast {
                 if h.zone == .Side {
                     Host.panels_do(i.to_i32(), 3, 0)
-                    load_view(mut s)
+                    if s.panel == .Toast { close_panel(mut s) } else { load_view(mut s) }
                 } else {
                     let t = core.toast.parse(item_text(i, 2))
                     Host.panels_open(i.to_i32(), std.bytes.of_str(t.launch), t.link)
@@ -659,6 +668,9 @@ fn join(mut s: State) needs { Host } {
 }
 
 /// While a panel is open its list follows what happens. A click elsewhere closes it.
+/// How long a pop-up stays, in ms.
+const TOAST_MS: i64 = 6000
+
 pub fn settle_view(mut s: State) needs { Host } {
     if s.view.held is .Some(_) { return }
     if Host.pressed_elsewhere() {
@@ -666,6 +678,11 @@ pub fn settle_view(mut s: State) needs { Host } {
         return
     }
     let now = Host.now()
+    if s.panel == .Toast {
+        // It stays while the pointer is on it.
+        if s.in_panel { s.view.opened = now } else if now - s.view.opened >= TOAST_MS || s.view.lines.len() == 0 { close_panel(mut s) }
+        return
+    }
     if now - s.view.loaded < 2000 { return }
     // A list that moves under the pointer makes wrong clicks: networks are looked for when the panel opens and while one is joined.
     let still = s.view.asking.len() > 0 || (s.in_panel && now - s.view.opened > 6000 && Host.panels_wifi() == 0 && s.view.said.len() == 0)
