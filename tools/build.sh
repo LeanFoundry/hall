@@ -10,14 +10,14 @@ if [ "${1:-}" != c ]; then
     MSYS_NO_PATHCONV=1 timeout 110 wsl.exe -d "$distro" -- sh "/mnt/$drive${here#?:}/tools/emit.sh"
 fi
 mkdir -p build
-for f in host windows tray shell index search frame files tasks disk photo setup; do
+for f in host windows tray shell index search frame files tasks disk photo settings setup; do
     rm -f "build/$f.o" # so that a failed step cannot pass with an old file
     gcc -std=c23 -O2 -Wall -Wextra -Wno-missing-field-initializers -c "bar/native/$f.c" -o "build/$f.o" &
 done
 wait
 windres -I res res/winblood.rc -O coff build/res.o
 # Link under a new name first: the old program may still be running.
-gcc -static -mwindows -s -o build/new.exe build/obj/*.obj build/host.o build/windows.o build/tray.o build/shell.o build/index.o build/search.o build/frame.o build/files.o build/tasks.o build/disk.o build/photo.o build/setup.o build/res.o tools/compat.ld \
+gcc -static -mwindows -s -o build/new.exe build/obj/*.obj build/host.o build/windows.o build/tray.o build/shell.o build/index.o build/search.o build/frame.o build/files.o build/tasks.o build/disk.o build/photo.o build/settings.o build/setup.o build/res.o tools/compat.ld \
     -Wl,--gc-sections -Wl,--stack,8388608 -lsynchronization -lbcrypt -lws2_32 -lgdi32 -luser32 -lshell32 -lole32 -loleaut32 \
     -ldwmapi -lshcore -lversion -liphlpapi -lpropsys -lshlwapi -luxtheme -luuid -lpdh -ldxgi -lntdll -lwindowscodecs 2>&1 | grep -v drectve || true
 [ -f build/new.exe ] || exit 1

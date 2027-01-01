@@ -11,9 +11,10 @@ A slim Windows 11 taskbar, search window, file manager and photo viewer written 
 | `winblood --tasks` | Opens the Task Manager, which is in the Start menu and the bar's menu too. |
 | `winblood --disk [X:]` | Shows what takes the room on a drive. In the Start menu and the bar's menu too. |
 | `winblood --photo [FILE]` | Shows a picture and the others of its folder. In the Start menu and under "Open with" too. |
+| `winblood --settings` | Tray icons, bar items and height. In the Start menu and the bar's menu too. |
 | `winblood --quit` | Closes the bar and the search window. |
 
-Right-click an empty part of the bar for its height (24 to 56 px), the tray icons to keep on it, starting at sign-in, and Quit. Settings are in `%APPDATA%\WinBlood\bar.txt`.
+Right-click an empty part of the bar for the settings and Quit. The settings window chooses the tray icons and the items (network, volume, battery, clock) on the bar, its height (24 to 56 px), starting at sign-in and opening folders; the bar follows at once. `%APPDATA%\WinBlood\bar.txt` keeps the choices, `tray.txt` the programs that have shown a tray icon.
 
 ## Search
 

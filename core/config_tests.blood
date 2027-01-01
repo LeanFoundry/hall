@@ -1,12 +1,23 @@
 namespace core.config
 
 test "a file reads back as written" {
-    let c = Config { height: 30, pins: [Pin { key: "k", exe: "C:\\a b\\x.exe", name: "X" }], tray: ["one.exe"] }
+    let c = Config { height: 30, pins: [Pin { key: "k", exe: "C:\\a b\\x.exe", name: "X" }], tray: ["one.exe"], hide: ["volume"] }
     let back = parse(show(c))
     assert back.height == 30
     assert back.pins.len() == 1
     assert back.pins[0].exe == "C:\\a b\\x.exe"
     assert back.tray[0] == "one.exe"
+    assert back.hide.len() == 1
+    assert back.hide[0] == "volume"
+}
+
+test "a switch adds a name once and takes it out" {
+    let on = switched(switched(["a"], "b", true), "b", true)
+    assert on.len() == 2
+    assert on[1] == "b"
+    let off = switched(on, "a", false)
+    assert off.len() == 1
+    assert off[0] == "b"
 }
 
 test "bad input falls back" {

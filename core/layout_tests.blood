@@ -1,7 +1,16 @@
 namespace core.layout
 
 fn sample(width: i64, apps: u64) -> Vec<Slot> {
-    place(width, core.metrics.of(24, 100), Content { apps, tray: 3, chevron: true, battery: false, clock_width: 110 })
+    place(width, core.metrics.of(24, 100), Content { apps, tray: 3, chevron: true, network: true, volume: true, battery: false, clock_width: 110 })
+}
+
+test "items that are switched off leave no gap" {
+    let slots = place(1366, core.metrics.of(24, 100), Content { apps: 0, tray: 1, chevron: false, network: false, volume: true, battery: false, clock_width: 0 })
+    assert slots.len() == 3
+    assert find(slots, .Network) is .None
+    assert find(slots, .Clock) is .None
+    assert slots[1].x + slots[1].width == slots[2].x
+    assert slots[2].x + slots[2].width == 1366
 }
 
 test "parts never overlap and end at the right edge" {

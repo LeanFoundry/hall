@@ -37,7 +37,7 @@ typedef struct { int32_t x, y, width, height, scale; } BarInfo;
 
 enum {
     EV_TICK, EV_QUIT, EV_WINDOWS, EV_TRAY, EV_SCREEN, EV_MOVE, EV_LEAVE, EV_DOWN, EV_UP, EV_RIGHT, EV_MIDDLE, EV_WHEEL, EV_FLASH,
-    EV_HOTKEY, EV_TEXT, EV_KEY, EV_BLUR, EV_READY, EV_PLACE, EV_SIZE, EV_ENTER, EV_PICK, EV_GO
+    EV_HOTKEY, EV_TEXT, EV_KEY, EV_BLUR, EV_READY, EV_PLACE, EV_SIZE, EV_ENTER, EV_PICK, EV_GO, EV_CONFIG
 };
 
 extern Surface surfaces[SURFACES];
@@ -54,6 +54,7 @@ COLORREF gdi(uint32_t color);
 void dark_menus(void);
 void pump_on_fiber(bool (*first)(MSG *));
 void yield(void);
+UINT settings_message(void);
 void process_path(DWORD pid, wchar_t *out, DWORD cap);
 
 int32_t wb_menu(int32_t x, int32_t y, const uint8_t *text, size_t len);

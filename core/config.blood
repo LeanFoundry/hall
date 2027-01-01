@@ -8,10 +8,22 @@ pub struct Config {
     pub pins: Vec<Pin>
     /// Programs whose tray icon is always shown, by file name.
     pub tray: Vec<str>
+    /// The bar's own items that are not shown, by their names in `ITEMS`.
+    pub hide: Vec<str>
+}
+
+pub const ITEMS: [str; 4] = ["network", "volume", "battery", "clock"]
+
+/// `list` with `name` put in or taken out.
+pub fn switched(list: Vec<str>, name: str, on: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in list { if one != name { out.push(one.clone()) } }
+    if on { out.push(name.clone()) }
+    out
 }
 
 pub fn parse(text: str) -> Config {
-    let c = Config { height: core.metrics.DEFAULT_HEIGHT, pins: [], tray: [] }
+    let c = Config { height: core.metrics.DEFAULT_HEIGHT, pins: [], tray: [], hide: [] }
     for raw in text.split("\n") {
         let line = raw.trim()
         if line.starts_with("height=") {
@@ -19,6 +31,8 @@ pub fn parse(text: str) -> Config {
             c.height = core.metrics.clamp_height(n)
         } else if line.starts_with("tray=") {
             c.tray.push(line[5..line.len()].clone())
+        } else if line.starts_with("hide=") {
+            c.hide.push(line[5..line.len()].clone())
         } else if line.starts_with("pin=") {
             let parts: Vec<str> = []
             let rest = line[4..line.len()].clone()
@@ -34,6 +48,7 @@ pub fn parse(text: str) -> Config {
 pub fn show(c: Config) -> str {
     let out = "height=${c.height}\n"
     for t in c.tray { out.push("tray=${t}\n") }
+    for h in c.hide { out.push("hide=${h}\n") }
     for p in c.pins { out.push("pin=${p.key}|${p.exe}|${p.name}\n") }
     out
 }

@@ -31,6 +31,9 @@ void __wrap_wb_tasks_properties(const uint8_t *path, size_t n) { fprintf(stderr,
 bool __wrap_wb_disk_admin(int32_t letter) { if (letter) say("disk_admin", letter, 0); return false; }
 int32_t __wrap_wb_photo_do(int32_t i, int32_t what) { say("photo_do", i, what); return getenv("DRY_CODE") ? atoi(getenv("DRY_CODE")) : 0; }
 void __wrap_wb_photo_full(bool on) { say("photo_full", on, 0); }
+void __real_wb_settings_changed(void);
+// A bar that runs for real reads its own files again, which changes nothing.
+void __wrap_wb_settings_changed(void) { say("settings_changed", 0, 0); __real_wb_settings_changed(); }
 bool __wrap_wb_tasks_admin(bool go) { if (go) say("admin", 0, 0); return false; }
 HWND __wrap_explorer_taskbar(void) { return nullptr; }
 void __wrap_hide_explorer_taskbar(void) {}

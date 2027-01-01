@@ -108,9 +108,16 @@ LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 }
 
 // A hidden top-level window for what Windows tells every program.
+// The settings window sends it to the bars.
+UINT settings_message(void) {
+    static UINT m;
+    return m ? m : (m = RegisterWindowMessageW(L"WinBloodSettingsChanged"));
+}
+
 static LRESULT CALLBACK listener_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_DISPLAYCHANGE || m == WM_DPICHANGED || (m == WM_SETTINGCHANGE && wp != SPI_SETWORKAREA)) screen_dirty = true;
     else if (m == taskbar_created && m) screen_dirty = windows_dirty = true;
+    else if (m == settings_message()) emit(EV_CONFIG, -1, 0, 0, 0);
     else if (m == WM_ENDSESSION && wp && live) restore_taskbar(old_state);
     else if (windows_message(m, wp, lp)) return 0;
     return DefWindowProcW(h, m, wp, lp);

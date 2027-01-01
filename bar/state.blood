@@ -23,6 +23,8 @@ pub struct State {
     pub buttons: Vec<core.apps.Button>
     pub shown: Vec<TrayIcon>
     pub hidden: Vec<TrayIcon>
+    /// The programs in the tray, as the settings window last heard.
+    pub programs: Vec<str>
     pub flashing: Vec<i64>
     pub foreground: i64
     pub status: Status
@@ -105,7 +107,31 @@ pub fn load_windows(mut s: State) needs { Host } {
     s.dirty = true
 }
 
-pub fn load_tray(mut s: State) needs { Host } {
+fn tray_path() -> str needs { std.sys.Env } { "${folder()}\\tray.txt" }
+
+/// Writes the programs down for the settings window when one came or went.
+fn tell_programs(mut s: State) needs { Host, std.sys.Env, std.sys.Fs } {
+    let names: Vec<str> = []
+    let ids: Vec<i64> = []
+    let same = true
+    for i in 0..s.shown.len() + s.hidden.len() {
+        let n = s.shown.len()
+        let exe = if i < n { s.shown[i].exe.clone() } else { s.hidden[i - n].exe.clone() }
+        if names.contains(exe) { continue }
+        if !s.programs.contains(exe) { same = false }
+        names.push(exe)
+        ids.push(if i < n { s.shown[i].id } else { s.hidden[i - n].id })
+    }
+    if same && names.len() == s.programs.len() { return }
+    let now: Vec<core.settings.Program> = []
+    for i in 0..names.len() { now.push(core.settings.Program { exe: names[i].clone(), path: tray_text(ids[i], 2), running: true }) }
+    s.programs = names
+    let known = core.settings.parse(std.sys.Fs.read_text(tray_path()) catch { _ => "" })
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(tray_path(), core.settings.show(core.settings.remember(known, now))) catch { _ => {} }
+}
+
+pub fn load_tray(mut s: State) needs { Host, std.sys.Env, std.sys.Fs } {
     s.shown = []
     s.hidden = []
     for i in 0..Host.tray() {
@@ -120,6 +146,7 @@ pub fn load_tray(mut s: State) needs { Host } {
         let item = TrayIcon { id: t.id, icon: t.icon, exe }
         if on_bar { s.shown.push(item) } else { s.hidden.push(item) }
     }
+    if s.live { tell_programs(mut s) }
     s.dirty = true
 }
 
@@ -153,10 +180,14 @@ pub fn save(mut s: State) needs { std.sys.Env, std.sys.Fs, Host } {
         if b.pinned { pins.push(core.config.Pin { key: b.key.clone(), exe: b.exe.clone(), name: b.name.clone() }) }
     }
     s.config.pins = pins
+    write_config(s.config)
+}
+
+fn write_config(c: core.config.Config) needs { std.sys.Env, std.sys.Fs, Host } {
     let dir = folder()
     let ok = true
     std.sys.Fs.make_dir_all(dir) catch { _ => { ok = false } }
-    std.sys.write_text("${dir}\\bar.txt", core.config.show(s.config)) catch { _ => { ok = false } }
+    std.sys.write_text("${dir}\\bar.txt", core.config.show(c)) catch { _ => { ok = false } }
     if !ok { Host.say(std.bytes.of_str("The settings could not be saved in ${dir}.")) }
 }
 
@@ -182,7 +213,9 @@ pub fn slots(s: State, surface: i32) -> Vec<core.layout.Slot> needs { Host } {
         apps: s.buttons.len()
         tray: s.shown.len()
         chevron: s.hidden.len() > 0
-        battery: s.status.battery >= 0
-        clock_width: widest + m.font + m.font / 2
+        network: !s.config.hide.contains("network")
+        volume: !s.config.hide.contains("volume")
+        battery: s.status.battery >= 0 && !s.config.hide.contains("battery")
+        clock_width: if s.config.hide.contains("clock") { 0 } else { widest + m.font + m.font / 2 }
     })
 }

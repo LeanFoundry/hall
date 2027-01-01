@@ -1,0 +1,318 @@
+/// winblood --settings: which icons and items the bar shows, its height, and what WinBlood does for Windows.
+/// It changes `bar.txt` and tells the bar, which reads it again; what the bar's own menu changes shows up here within a second.
+namespace bar
+
+struct Options {
+    config: core.config.Config, config_text: str, tray_text: str
+    programs: Vec<core.settings.Program>, names: Vec<str>
+    starts: bool, folders: bool, battery: bool
+    width: i64, height: i64, scale: i64, theme: Theme, plan: core.settings.Plan, scroll: i64, grip: i64
+    hover: Option<core.settings.Part>, press: Option<core.settings.Part>, focus: Option<core.settings.Part>
+}
+
+fn options_path() -> str needs { std.sys.Env } { "${folder()}\\settings.txt" }
+
+fn settings() needs { Host, std.sys.Env, std.sys.Fs } {
+    let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+    if core.files.parse(std.sys.Fs.read_text(options_path()) catch { _ => "" }).window is .Some(w) {
+        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+    }
+    if !Host.settings_start(at) { return }
+    let now = Status { volume: -1, muted: 0, network: 0, battery: -1, charging: 0 }
+    Host.status(mut now)
+    let s = Options {
+        config: core.config.parse(""), config_text: "", tray_text: "", programs: [], names: []
+        starts: false, folders: false, battery: now.battery >= 0
+        width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }
+        plan: core.settings.Plan { boxes: [], length: 0, screen: 0 }, scroll: 0, grip: 0
+        hover: .None, press: .None, focus: .None
+    }
+    load_options(mut s, true)
+    let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+    while s.width == 0 && Host.next(mut ev, 1000) { on_options(mut s, ev) }
+    Host.settings_open(at.scale == 1)
+    loop {
+        if !Host.next(mut ev, 1000) {
+            load_options(mut s, false)
+            continue
+        }
+        if ev.kind == EV_QUIT { break }
+        on_options(mut s, ev)
+    }
+    Host.frame_place(mut at)
+    let place = core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 }
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(options_path(), core.files.show(core.files.Settings { pins: [], window: .Some(place) })) catch { _ => {} }
+}
+
+// ---------------------------------------------------------------- data
+
+fn program_name(p: core.settings.Program) -> str needs { Host } {
+    if p.path.len() == 0 { return p.exe.clone() }
+    let buf: [u8; 512] = [0; 512]
+    let n = Host.program_name(std.bytes.of_str(p.path), mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+/// Reads the two files and Windows' own entries again, and draws when something is different.
+fn load_options(mut s: Options, first: bool) needs { Host, std.sys.Env, std.sys.Fs } {
+    let config = std.sys.Fs.read_text("${folder()}\\bar.txt") catch { _ => "" }
+    let tray = std.sys.Fs.read_text(tray_path()) catch { _ => "" }
+    let starts = Host.autostart(-1)
+    let folders = Host.folders(-1)
+    if !first && config == s.config_text && tray == s.tray_text && starts == s.starts && folders == s.folders { return }
+    s.config = core.config.parse(config)
+    s.config_text = config
+    s.tray_text = tray
+    s.starts = starts
+    s.folders = folders
+    s.programs = []
+    s.names = []
+    let known = core.settings.parse(s.tray_text)
+    for exe in s.config.tray { if !core.settings.has(known, exe) { known.push(core.settings.Program { exe: exe.clone(), path: "", running: false }) } }
+    for p in known {
+        // A program that was removed has no switch, unless its icon was chosen.
+        if !p.running && !s.config.tray.contains(p.exe) && !Host.exists(std.bytes.of_str(p.path)) { continue }
+        let name = program_name(p)
+        let key = name.lower()
+        let at: u64 = 0
+        while at < s.names.len() && s.names[at].lower() <= key { at += 1 }
+        s.names.insert(at, name) catch { _ => {} }
+        s.programs.insert(at, core.settings.Program { exe: p.exe.clone(), path: p.path.clone(), running: p.running }) catch { _ => {} }
+    }
+    place_options(mut s)
+}
+
+fn change_option(mut s: Options, part: core.settings.Part) needs { Host, std.sys.Env, std.sys.Fs } {
+    if part == .Starts {
+        let _ = Host.autostart(if s.starts { 0 } else { 1 })
+    } else if part == .Folders {
+        let _ = Host.folders(if s.folders { 0 } else { 1 })
+    } else {
+        // The bar may have written the file since: only this one thing changes.
+        let config = read_config()
+        match part {
+            .Height(i) => { config.height = HEIGHTS[i] }
+            .Item(i) => { config.hide = core.config.switched(config.hide, core.config.ITEMS[i], !config.hide.contains(core.config.ITEMS[i])) }
+            .Program(i) => { config.tray = core.config.switched(config.tray, s.programs[i].exe, !config.tray.contains(s.programs[i].exe)) }
+            _ => return
+        }
+        write_config(config)
+        Host.settings_changed()
+    }
+    load_options(mut s, false)
+}
+
+// ---------------------------------------------------------------- events
+
+fn on_options(mut s: Options, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
+    let x = ev.x.to_i64()
+    let y = ev.y.to_i64()
+    if ev.kind == EV_SIZE {
+        s.width = x
+        s.height = y
+        s.scale = ev.data
+        Host.theme(true, mut s.theme)
+        place_options(mut s)
+    } else if ev.kind == EV_KEY {
+        on_options_key(mut s, ev)
+    } else if ev.kind == EV_MOVE || ev.kind == EV_LEAVE {
+        if s.press == .Some(.Thumb) && ev.kind == EV_MOVE {
+            if core.settings.find(s.plan.boxes, .Thumb) is .Some(b) {
+                s.scroll = core.settings.dragged(y - s.grip - dp(s, core.settings.TOP), b.height, s.plan.length, s.plan.screen)
+                place_options(mut s)
+            }
+            return
+        }
+        let part: Option<core.settings.Part> = if ev.kind == EV_MOVE { core.settings.hit(s.plan.boxes, x, y) } else { .None }
+        if part == s.hover { return }
+        s.hover = part
+        draw_options(s)
+    } else if ev.kind == EV_DOWN {
+        s.press = core.settings.hit(s.plan.boxes, x, y)
+        s.focus = .None
+        if core.settings.find(s.plan.boxes, .Thumb) is .Some(b) {
+            s.grip = y - b.y
+            if s.press == .Some(.Track) {
+                s.scroll += if y < b.y { 0 - s.plan.screen } else { s.plan.screen }
+                place_options(mut s)
+            }
+        }
+    } else if ev.kind == EV_UP {
+        let held = s.press
+        s.press = .None
+        let .Some(part) = held else { return }
+        if core.settings.hit(s.plan.boxes, x, y) != held { return }
+        match part {
+            .Minimize => Host.frame_do(0)
+            .Maximize => Host.frame_do(1)
+            .Close => Host.frame_do(2)
+            .Height(_) => change_option(mut s, part)
+            .Item(_) => change_option(mut s, part)
+            .Program(_) => change_option(mut s, part)
+            .Starts => change_option(mut s, part)
+            .Folders => change_option(mut s, part)
+            _ => {}
+        }
+    } else if ev.kind == EV_WHEEL {
+        let step = dp(s, core.settings.ROW * 2)
+        s.scroll += if ev.data > 0 { 0 - step } else { step }
+        place_options(mut s)
+    }
+}
+
+/// Tab and the arrows go from switch to switch, Space and Enter press it, Escape closes the window.
+fn on_options_key(mut s: Options, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
+    if ev.x == 0x1B {
+        Host.frame_do(2)
+        return
+    }
+    if ev.x == 0x0D || ev.x == 0x20 {
+        if s.focus is .Some(part) { change_option(mut s, part) }
+        return
+    }
+    let all = core.settings.stops(s.programs.len(), 6, core.settings.two_columns(s.width, s.scale))
+    let back = ev.x == 0x25 || ev.x == 0x26 || (ev.x == 0x09 && ev.data & HELD_SHIFT != 0)
+    let next: u64 = if back { all.len() - 1 } else { 0 }
+    if s.focus is .Some(now) {
+        for i in 0..all.len() { if all[i] == now { next = (if back { i + all.len() - 1 } else { i + 1 }) % all.len() } }
+    }
+    s.focus = .Some(all[next])
+    if core.settings.find(s.plan.boxes, all[next]) is .Some(b) {
+        let top = dp(s, core.settings.TOP + core.settings.TITLE)
+        if b.y < top { s.scroll -= top - b.y }
+        if b.y + b.height > s.height { s.scroll += b.y + b.height - s.height }
+    }
+    place_options(mut s)
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn dp(s: Options, v: i64) -> i64 { core.metrics.px(v, s.scale) }
+
+fn place_options(mut s: Options) needs { Host } {
+    if s.width == 0 { return }
+    s.plan = core.settings.layout(s.width, s.height, s.scale, s.programs.len(), 6, s.scroll)
+    s.scroll = core.settings.held(s.scroll, s.plan.length, s.plan.screen)
+    if core.settings.find(s.plan.boxes, .Minimize) is .Some(small) {
+        if core.settings.find(s.plan.boxes, .Maximize) is .Some(big) { Host.frame_caption(0, small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32()) }
+    }
+    Host.frame_title(std.bytes.of_str("WinBlood Settings"), s.theme.light != 0)
+    draw_options(s)
+}
+
+fn draw_options(s: Options) needs { Host } {
+    if s.width == 0 { return }
+    let c = colors(s.theme)
+    let titles: Vec<str> = ["Tray icons on the bar", "Items on the bar", "Bar"]
+    let items: Vec<str> = ["Network", "Volume", "Battery", "Date and time"]
+    let glyphs: [i64; 4] = [0xE701, 0xE767, 0xE83F, 0xE823]
+    Host.panel_size(s.width.to_i32(), s.height.to_i32())
+    fill(PANEL, 0, 0, s.width, s.height, 0, c.back)
+    let title = dp(s, core.settings.TITLE)
+    for b in s.plan.boxes {
+        if b.part is .Group(g) {
+            Host.text(PANEL, b.x.to_i32(), b.y.to_i32(), b.width.to_i32(), title.to_i32(), dp(s, 14).to_i32(), 1, 0, c.text, std.bytes.of_str(titles[g]))
+            fill(PANEL, b.x, b.y + title, b.width, b.height - title, dp(s, 6), c.hover)
+            if g == 0 && s.programs.len() == 0 {
+                label(PANEL, b.x + dp(s, 12), b.y + title, b.width - dp(s, 24), dp(s, core.settings.ROW), dp(s, 12), 0, c.dim, "Programs appear here once the bar has shown them")
+            }
+        }
+    }
+    for b in s.plan.boxes {
+        if b.y + b.height <= dp(s, core.settings.TOP) || b.y >= s.height { continue }
+        match b.part {
+            .Heights => {
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height / 2, dp(s, 16), c.text, 0xE74A)
+                label(PANEL, b.x + dp(s, 44), b.y, b.width - dp(s, 56), b.height / 2, dp(s, 13), 0, c.text, "Height in pixels")
+            }
+            .Item(i) => {
+                let note = if i == 2 && !s.battery { "This PC has none" } else { "" }
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, glyphs[i])
+                option_row(s, c, b, items[i], note, !s.config.hide.contains(core.config.ITEMS[i]))
+            }
+            .Starts => {
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE7E8)
+                option_row(s, c, b, "Start when I sign in", "", s.starts)
+            }
+            .Folders => {
+                symbol(PANEL, b.x + dp(s, 12), b.y, dp(s, 20), b.height, dp(s, 16), c.text, 0xE8B7)
+                option_row(s, c, b, "Open folders with WinBlood", "", s.folders)
+            }
+            .Program(i) => {
+                let p = s.programs[i]
+                let size = dp(s, 20)
+                Host.icon(PANEL, (b.x + dp(s, 12)).to_i32(), (b.y + (b.height - size) / 2).to_i32(), size.to_i32(), Host.app_icon(std.bytes.of_str(if p.path.len() > 0 { p.path } else { p.exe }), std.bytes.of_str(p.path), size.to_i32()))
+                option_row(s, c, b, s.names[i], if p.running { "" } else { "Not running" }, s.config.tray.contains(p.exe))
+            }
+            _ => {}
+        }
+    }
+    // The heights lie on their row, which is drawn after them above.
+    for b in s.plan.boxes {
+        if b.part is .Height(i) {
+            let chosen = HEIGHTS[i] == s.config.height
+            let hot = s.hover == .Some(b.part)
+            let edge = dp(s, 2)
+            fill(PANEL, b.x + edge, b.y + edge, b.width - edge * 2, b.height - dp(s, 10), dp(s, 4), if chosen { c.accent } else if hot { c.active } else { c.hover })
+            if s.focus == .Some(b.part) { fill(PANEL, b.x + dp(s, 8), b.y + b.height - dp(s, 6), b.width - dp(s, 16), edge, edge / 2, c.text) }
+            label(PANEL, b.x + edge, b.y + edge, b.width - edge * 2, b.height - dp(s, 10), dp(s, 13), 1, if chosen { on_accent(c) } else { c.text }, "${HEIGHTS[i]}")
+        }
+    }
+    draw_options_top(s, c)
+    Host.present(PANEL)
+}
+
+fn on_accent(c: Colors) -> u32 { if core.disk.bright(c.accent) { 0xFF101010 } else { 0xFFFFFFFF } }
+
+/// The text of a row, its note and its switch.
+fn option_row(s: Options, c: Colors, b: core.settings.Box, text: str, note: str, on: bool) needs { Host } {
+    let hot = s.hover == .Some(b.part)
+    if hot || s.focus == .Some(b.part) { fill(PANEL, b.x, b.y, b.width, b.height, dp(s, 6), c.hover) }
+    if s.focus == .Some(b.part) { fill(PANEL, b.x + dp(s, 2), b.y + dp(s, 10), dp(s, 3), b.height - dp(s, 20), dp(s, 1), c.accent) }
+    let wide = dp(s, 36)
+    let high = dp(s, 18)
+    let x = b.x + b.width - wide - dp(s, 12)
+    let y = b.y + (b.height - high) / 2
+    let knob = dp(s, 12)
+    let gap = (high - knob) / 2
+    fill(PANEL, x, y, wide, high, high / 2, if on { c.accent } else { c.active })
+    fill(PANEL, if on { x + wide - gap - knob } else { x + gap }, y + gap, knob, knob, knob / 2, if on { on_accent(c) } else { c.text })
+    let taken: i64 = if note.len() > 0 { Host.measure(dp(s, 12).to_i32(), 0, std.bytes.of_str(note)).to_i64() + dp(s, 16) } else { 0 }
+    let left = b.x + dp(s, 44)
+    label(PANEL, left, b.y, x - left - taken - dp(s, 12), b.height, dp(s, 13), 0, c.text, text)
+    if taken > 0 { label(PANEL, x - taken, b.y, taken - dp(s, 12), b.height, dp(s, 12), 2, c.dim, note) }
+}
+
+fn draw_options_top(s: Options, c: Colors) needs { Host } {
+    for b in s.plan.boxes {
+        let hot = s.hover == .Some(b.part)
+        match b.part {
+            .Thumb => {
+                let held = hot || s.press == .Some(.Thumb)
+                let wide = dp(s, if held { 8 } else { 4 })
+                fill(PANEL, b.x + (b.width - wide) / 2, b.y + dp(s, 2), wide, b.height - dp(s, 4), wide / 2, c.dim)
+            }
+            _ => {}
+        }
+    }
+    fill(PANEL, 0, 0, s.width, dp(s, core.settings.TOP), 0, c.back)
+    label(PANEL, dp(s, 20), 0, dp(s, 200), dp(s, core.settings.TOP), dp(s, 12), 0, c.text, "WinBlood Settings")
+    for b in s.plan.boxes {
+        let hot = s.hover == .Some(b.part)
+        match b.part {
+            .Minimize => options_button(s, c, b, hot, 0xE921)
+            .Maximize => options_button(s, c, b, hot, if Host.frame_full() { 0xE923 } else { 0xE922 })
+            .Close => {
+                if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, 0xFFC42B1C) }
+                symbol(PANEL, b.x, b.y, b.width, b.height, dp(s, 10), if hot { 0xFFFFFFFF } else { c.text }, 0xE8BB)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn options_button(s: Options, c: Colors, b: core.settings.Box, hot: bool, code: i64) needs { Host } {
+    if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, c.active) }
+    symbol(PANEL, b.x, b.y, b.width, b.height, dp(s, 10), c.text, code)
+}

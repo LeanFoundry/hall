@@ -21,16 +21,22 @@ pub struct Content {
     pub apps: u64
     pub tray: u64
     pub chevron: bool
+    pub network: bool
+    pub volume: bool
     pub battery: bool
+    /// 0: no clock.
     pub clock_width: i64
 }
 
 /// The right group keeps its place; app buttons narrow, and the last ones drop out, when there is no room.
 pub fn place(width: i64, m: core.metrics.Metrics, c: Content) -> Vec<Slot> {
     let small = m.tray + m.tray / 2
-    let fixed: i64 = if c.battery { 3 } else { 2 }
+    let own: Vec<Part> = []
+    if c.network { own.push(.Network) }
+    if c.volume { own.push(.Volume) }
+    if c.battery { own.push(.Battery) }
     let chevron: i64 = if c.chevron { 1 } else { 0 }
-    let right = (c.tray.to_i64() + chevron + fixed) * small + c.clock_width
+    let right = (c.tray.to_i64() + chevron + own.len().to_i64()) * small + c.clock_width
     let right_start = if right < width { width - right } else { 0 }
     let slots: Vec<Slot> = []
     slots.push(Slot { part: .Start, x: 0, width: m.button_width })
@@ -54,15 +60,11 @@ pub fn place(width: i64, m: core.metrics.Metrics, c: Content) -> Vec<Slot> {
         slots.push(Slot { part: .Tray(i), x: r, width: small })
         r += small
     }
-    slots.push(Slot { part: .Network, x: r, width: small })
-    r += small
-    slots.push(Slot { part: .Volume, x: r, width: small })
-    r += small
-    if c.battery {
-        slots.push(Slot { part: .Battery, x: r, width: small })
+    for part in own {
+        slots.push(Slot { part, x: r, width: small })
         r += small
     }
-    slots.push(Slot { part: .Clock, x: r, width: c.clock_width })
+    if c.clock_width > 0 { slots.push(Slot { part: .Clock, x: r, width: c.clock_width }) }
     slots
 }
 

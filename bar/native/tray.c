@@ -203,10 +203,12 @@ int32_t wb_tray(void) { return count; }
 // An icon the program hides, or has not drawn yet, has `icon` 0.
 void wb_tray_icon(int32_t i, IconInfo *out) { *out = (IconInfo){ icons[i].id, icons[i].hidden ? 0 : (int64_t)(intptr_t)icons[i].icon }; }
 
-// `field`: 0 tooltip, 1 program file name.
+// `field`: 0 tooltip, 1 program file name, 2 its whole path.
 size_t wb_tray_text(int64_t id, int32_t field, uint8_t *out, size_t cap) {
     Icon *t = by_id(id);
-    return t ? narrow(field ? t->exe : t->tip, out, cap) : 0;
+    wchar_t path[MAX_PATH] = L"";
+    if (t && field == 2) process_path(t->pid, path, MAX_PATH);
+    return t ? narrow(field == 2 ? path : field ? t->exe : t->tip, out, cap) : 0;
 }
 
 void wb_tray_place(int64_t id, int32_t x, int32_t y, int32_t w, int32_t h) {

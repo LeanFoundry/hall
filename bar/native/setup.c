@@ -85,6 +85,7 @@ void start_entries(void) {
     shortcut(L"WinBlood Task Manager", L"--tasks", L"WinBlood.Tasks", L"%SystemRoot%\\System32\\taskmgr.exe", 0, true);
     shortcut(L"WinBlood Disk Usage", L"--disk", L"WinBlood.Disk", L"%SystemRoot%\\System32\\imageres.dll", -36, true);
     shortcut(L"WinBlood Photos", L"--photo", L"WinBlood.Photo", L"%SystemRoot%\\System32\\imageres.dll", -72, true);
+    shortcut(L"WinBlood Settings", L"--settings", L"WinBlood.Settings", L"%SystemRoot%\\System32\\shell32.dll", -16826, true);
     photo_types();
 }
 

@@ -31,6 +31,8 @@ pub const EV_SIZE: i32 = 19
 pub const EV_ENTER: i32 = 20
 pub const EV_PICK: i32 = 21
 pub const EV_GO: i32 = 22
+/// From the settings window: read `bar.txt` again.
+pub const EV_CONFIG: i32 = 23
 
 @repr(C) @derive(Copy)
 pub struct BarInfo { pub x: i32, pub y: i32, pub width: i32, pub height: i32, pub scale: i32 }
@@ -184,6 +186,11 @@ pub extern service Host {
     fn photo_full(on: bool) = "wb_photo_full"
     fn photo_awake(on: bool) = "wb_photo_awake"
     fn photo_pointer(on: bool) = "wb_photo_pointer"
+
+    fn settings_start(at: BarInfo) -> bool = "wb_settings_start"
+    fn settings_open(full: bool) = "wb_settings_open"
+    fn settings_changed() = "wb_settings_changed"
+    fn program_name(path: [u8], mut out: [u8]) -> u64 = "wb_program_name"
 
     fn other_taskbar(mut out: [u8]) -> u64 = "wb_other_taskbar"
     fn taskbar_state() -> i32 = "wb_taskbar_state"
