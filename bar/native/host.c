@@ -209,7 +209,7 @@ static void step_aside(void) {
 
 // ---------------------------------------------------------------- start, stop, events
 
-static void dark_menus(void) {
+void dark_menus(void) {
     HMODULE ux = LoadLibraryW(L"uxtheme.dll");
     if (!ux) return;
     // Exported by number only; the same call Explorer makes so that its popup menus follow the theme.
@@ -242,8 +242,47 @@ void wb_stop(void) {
     restore_taskbar(old_state);
 }
 
+// A program with a normal window takes its messages on a fiber, a second stack on the same thread. While Windows runs a loop of its own,
+// as it does when the user drags a window's edge, the window procedure can then still let Blood answer an event: see yield().
+static void *blood_fiber, *pump_fiber;
+static bool (*look_first)(MSG *);
+static ULONGLONG due;
+
+static void CALLBACK pump(void *) {
+    for (;;) {
+        MSG m;
+        for (int i = 0; i < 200 && head == tail && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE); i++) {
+            if (look_first(&m)) continue;
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        ULONGLONG now = GetTickCount64();
+        if (head != tail || now >= due) SwitchToFiber(blood_fiber);
+        else MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD)(due - now), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    }
+}
+
+void pump_on_fiber(bool (*first)(MSG *)) {
+    look_first = first;
+    blood_fiber = ConvertThreadToFiber(nullptr);
+    pump_fiber = CreateFiberEx(0, 8 << 20, 0, pump, nullptr);
+    if (!blood_fiber || !pump_fiber) ExitProcess(3);
+}
+
+void yield(void) {
+    if (pump_fiber && GetCurrentFiber() == pump_fiber) SwitchToFiber(blood_fiber);
+}
+
 // Waits up to `timeout` ms. False is a tick: nothing happened.
 bool wb_next(Event *out, int32_t timeout) {
+    if (pump_fiber) {
+        due = GetTickCount64() + (ULONGLONG)timeout;
+        if (head == tail) SwitchToFiber(pump_fiber);
+        *out = head == tail ? (Event){ EV_TICK } : queue[head];
+        if (head == tail) return false;
+        head = (head + 1) % 256;
+        return true;
+    }
     static ULONGLONG kept, listed;
     ULONGLONG end = GetTickCount64() + (ULONGLONG)timeout;
     for (;;) {
@@ -374,10 +413,11 @@ void wb_present(int32_t s) {
     ReleaseDC(surfaces[s].hwnd, dc);
 }
 
-void wb_theme(Theme *out) {
+// `apps`: the setting for programs; otherwise the one for the taskbar.
+void wb_theme(bool apps, Theme *out) {
     DWORD light = 0, size = sizeof light, color = 0xFF0078D4;
     BOOL opaque;
-    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"SystemUsesLightTheme",
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", apps ? L"AppsUseLightTheme" : L"SystemUsesLightTheme",
         RRF_RT_REG_DWORD, nullptr, &light, &size);
     DwmGetColorizationColor(&color, &opaque);
     *out = (Theme){ light != 0, color | 0xFF000000 };
@@ -462,7 +502,7 @@ int32_t wb_menu(int32_t x, int32_t y, const uint8_t *text, size_t len) {
     }
     HWND owner = surfaces[PANEL].hwnd;
     SetForegroundWindow(owner); // without it the menu stays open when the user clicks elsewhere
-    int picked = TrackPopupMenuEx(root, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON, x, y, owner, nullptr);
+    int picked = TrackPopupMenuEx(root, TPM_RETURNCMD | TPM_NONOTIFY | (bar_count ? TPM_BOTTOMALIGN : 0) | TPM_RIGHTBUTTON, x, y, owner, nullptr);
     PostMessageW(owner, WM_NULL, 0, 0);
     DestroyMenu(root);
     return picked - 1;

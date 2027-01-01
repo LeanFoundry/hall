@@ -1,12 +1,13 @@
 # WinBlood
 
-A slim Windows 11 taskbar and search window written in [Blood](https://github.com/anomalyco/blood), with a thin C layer for the Windows calls. Its ideas and its tray rules come from WinRust's topbar, the search window's from its rust-search (`licenses/WinRust-MIT.txt`).
+A slim Windows 11 taskbar, search window and file manager written in [Blood](https://github.com/anomalyco/blood), with a thin C layer for the Windows calls. Its ideas and its tray rules come from WinRust's topbar, the search window's from its rust-search, the file manager's from its rust-explorer (`licenses/WinRust-MIT.txt`).
 
 | Command | What it does |
 | --- | --- |
 | `winblood` | Preview above the taskbar in use. Changes nothing else. |
 | `winblood --live` | Takes the place of the Windows taskbar. A guard process puts it back when the bar ends. |
 | `winblood --search show` | Opens the search window. The bar starts it in the background. |
+| `winblood --files [FOLDER]` | Opens the file manager. |
 | `winblood --quit` | Closes the bar and the search window. |
 
 Right-click an empty part of the bar for its height (24 to 56 px), the tray icons to keep on it, and Quit. Settings are in `%APPDATA%\WinBlood\bar.txt`.
@@ -22,6 +23,17 @@ Alt+Space opens one window for apps, files, folders and sums such as `(2+3)*4`. 
 | Ctrl+Shift+Enter | Opens it as administrator; Windows asks first |
 
 It lists the names on all fixed drives at start, without administrator rights, and follows changes. Names only, not contents. What you opened before stands higher; `%APPDATA%\WinBlood\search.txt` keeps the last 200.
+
+## Files
+
+The list is Windows' own, so its menus, dragging, copying, renaming and undo are the usual ones. Around it: tabs, a path to click or type, a filter and pinned folders (right-click a folder in the left pane). `%APPDATA%\WinBlood\files.txt` keeps the pins and the window's place.
+
+| Key | What it does |
+| --- | --- |
+| Ctrl+T, Ctrl+W, Ctrl+Tab | New tab, close tab, next tab |
+| Ctrl+Enter or middle click | Opens the folder in a new tab |
+| Ctrl+L, Ctrl+F | Type a path, filter by name |
+| Alt+Left, Alt+Right, Alt+Up | Back, forward, folder above |
 
 ## Build
 

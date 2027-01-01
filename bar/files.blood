@@ -1,0 +1,560 @@
+/// winblood --files [folder]: the file manager. One process per window, so a folder that hangs stops only its own window.
+namespace bar
+
+const HOME: str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+const BIN: str = "::{645FF040-5081-101B-9F08-00AA002F954E}"
+
+const HELD_CTRL: i64 = 1
+const HELD_SHIFT: i64 = 2
+const HELD_ALT: i64 = 4
+
+@repr(C) @derive(Copy, Eq)
+pub struct Selection { pub items: i32, pub selected: i32, pub size: i64, pub sized: i32 }
+
+struct Crumb { name: str, place: str }
+
+/// A row of the left pane. `used` is the percentage of a drive in use, or -1.
+struct Row2 { name: str, place: str, pinned: bool, used: i64 }
+
+struct Files {
+    tabs: Vec<core.files.Tab>, current: u64, next_id: i32, crumbs: Vec<Crumb>, typing: bool
+    settings: core.files.Settings, places: Vec<Row2>, gaps: Vec<u64>, scroll: i64
+    width: i64, height: i64, scale: i64, theme: Theme, boxes: Vec<core.files.Box>
+    hover: Option<core.files.Part>, press: Option<core.files.Part>, picked: Selection, note: str
+}
+
+fn files_path() -> str needs { std.sys.Env } { "${folder()}\\files.txt" }
+
+fn files_text(id: i32, what: i32) -> str needs { Host } {
+    let buf: [u8; 32768] = [0; 32768]
+    let n = Host.files_text(id, what, mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+fn place_name(place: str) -> str needs { Host } {
+    let buf: [u8; 512] = [0; 512]
+    let n = Host.files_name(std.bytes.of_str(place), mut buf)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+fn lines_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in text.split("\n") { if l.len() > 0 { out.push(l.clone()) } }
+    out
+}
+
+fn cells_of(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in line.split("\t") { out.push(c.clone()) }
+    out
+}
+
+fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
+    let known = true
+    let text = std.sys.Fs.read_text(files_path()) catch { _ => {
+        known = false
+        ""
+    } }
+    let settings = core.files.parse(text)
+    if !known { settings.pins = lines_of(files_text(0, 6)) }
+    let at = BarInfo { x: 0, y: 0, width: 0, height: 0, scale: 0 }
+    if settings.window is .Some(w) {
+        at = BarInfo { x: w.x.to_i32(), y: w.y.to_i32(), width: w.width.to_i32(), height: w.height.to_i32(), scale: if w.full { 1 } else { 0 } }
+    }
+    Host.files_start(at)
+    let s = Files {
+        tabs: [], current: 0, next_id: 1, crumbs: [], typing: false
+        settings, places: [], gaps: [], scroll: 0
+        width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }, boxes: []
+        hover: .None, press: .None, picked: Selection { items: 0, selected: 0, size: 0, sized: 0 }, note: ""
+    }
+    load_places(mut s)
+    let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
+    // The first size comes before the first folder, so that the list is made at its place.
+    while s.width == 0 && Host.next(mut ev, 1000) { on_files(mut s, ev) }
+    if start.len() == 0 || !open_tab(mut s, start) {
+        if start.len() > 0 { s.note = "${start} could not be opened." }
+        let _ = open_tab(mut s, HOME)
+    }
+    Host.files_open(at.scale == 1)
+    loop {
+        if s.tabs.len() == 0 { break }
+        if !Host.next(mut ev, 1000) {
+            count(mut s)
+            continue
+        }
+        if ev.kind == EV_QUIT { break }
+        on_files(mut s, ev)
+    }
+    Host.files_place(mut at)
+    save_files(mut s, at)
+}
+
+/// Another window may have changed the pins meanwhile; only the window's place is this one's own.
+fn save_files(mut s: Files, at: BarInfo) needs { std.sys.Env, std.sys.Fs } {
+    s.settings.window = .Some(core.files.Place { x: at.x.to_i64(), y: at.y.to_i64(), width: at.width.to_i64(), height: at.height.to_i64(), full: at.scale == 1 })
+    let text = std.sys.Fs.read_text(files_path()) catch { _ => "" }
+    if text.len() > 0 { s.settings.pins = core.files.parse(text).pins }
+    write_files(s)
+}
+
+fn write_files(s: Files) needs { std.sys.Env, std.sys.Fs } {
+    std.sys.Fs.make_dir_all(folder()) catch { _ => {} }
+    std.sys.write_text(files_path(), core.files.show(s.settings)) catch { _ => {} }
+}
+
+fn load_places(mut s: Files) needs { Host } {
+    s.places = []
+    s.gaps = []
+    for p in s.settings.pins {
+        let name = place_name(p)
+        s.places.push(Row2 { name: if name.len() > 0 { name } else { p.clone() }, place: p.clone(), pinned: true, used: -1 })
+    }
+    s.gaps.push(s.places.len())
+    s.places.push(Row2 { name: place_name(HOME), place: HOME, pinned: false, used: -1 })
+    for line in lines_of(files_text(0, 3)) {
+        let c = cells_of(line)
+        if c.len() == 3 { s.places.push(Row2 { name: c[0].clone(), place: c[1].clone(), pinned: false, used: std.num.parse_i64(c[2]) ?? -1 }) }
+    }
+    s.gaps.push(s.places.len())
+    s.places.push(Row2 { name: place_name(BIN), place: BIN, pinned: false, used: -1 })
+}
+
+// ---------------------------------------------------------------- tabs
+
+fn open_tab(mut s: Files, place: str) -> bool needs { Host } {
+    let id = s.next_id
+    s.next_id += 1
+    // The place opens, and may already report that it did, before the tab is in the list.
+    s.tabs.push(core.files.tab(id))
+    if !Host.files_go(id, std.bytes.of_str(place)) {
+        s.tabs.pop() catch { _ => core.files.tab(0) }
+        Host.files_drop(id)
+        if s.tabs.len() > 0 { s.note = "${place} could not be opened." }
+        draw_files(mut s)
+        return false
+    }
+    show_tab(mut s, s.tabs.len() - 1)
+    true
+}
+
+fn show_tab(mut s: Files, i: u64) needs { Host } {
+    s.current = i
+    s.typing = false
+    s.note = ""
+    Host.files_show(s.tabs[i].id)
+    load_crumbs(mut s)
+    arrange(mut s)
+    count(mut s)
+}
+
+fn close_tab(mut s: Files, i: u64) needs { Host } {
+    if s.tabs.len() == 1 {
+        Host.files_do(2)
+        return
+    }
+    let next = core.files.after_close(s.current, i, s.tabs.len())
+    let id = s.tabs[i].id
+    s.tabs.remove(i) catch { _ => core.files.tab(0) }
+    show_tab(mut s, next)
+    Host.files_drop(id)
+}
+
+fn go(mut s: Files, place: str, going: core.files.Going) needs { Host } {
+    s.note = ""
+    s.tabs[s.current].going = going
+    if !Host.files_go(s.tabs[s.current].id, std.bytes.of_str(place)) {
+        s.tabs[s.current].going = .New
+        s.note = "${place} could not be opened."
+        draw_files(mut s)
+    }
+}
+
+fn travel(mut s: Files, going: core.files.Going) needs { Host } {
+    if core.files.target(s.tabs[s.current], going) is .Some(place) { go(mut s, place, going) }
+}
+
+fn up(mut s: Files) needs { Host } {
+    if s.crumbs.len() < 2 { return }
+    let place = s.crumbs[s.crumbs.len() - 2].place.clone()
+    go(mut s, place, .New)
+}
+
+fn load_crumbs(mut s: Files) needs { Host } {
+    s.crumbs = []
+    for line in lines_of(files_text(s.tabs[s.current].id, 2)) {
+        let c = cells_of(line)
+        if c.len() == 2 { s.crumbs.push(Crumb { name: c[0].clone(), place: c[1].clone() }) }
+    }
+}
+
+fn count(mut s: Files) needs { Host } {
+    let now = Selection { items: 0, selected: 0, size: 0, sized: 0 }
+    Host.files_count(mut now)
+    if now == s.picked { return }
+    s.picked = now
+    draw_files(mut s)
+}
+
+// ---------------------------------------------------------------- events
+
+fn on_files(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
+    if ev.kind == EV_SIZE {
+        s.width = ev.x.to_i64()
+        s.height = ev.y.to_i64()
+        s.scale = ev.data
+        Host.theme(true, mut s.theme)
+        arrange(mut s)
+    } else if ev.kind == EV_PLACE {
+        on_place(mut s, ev)
+    } else if ev.kind == EV_ENTER {
+        let place = files_text(0, 5)
+        if ev.data != 0 { let _ = open_tab(mut s, place) } else { go(mut s, place, .New) }
+    } else if ev.kind == EV_PICK {
+        count(mut s)
+    } else if ev.kind == EV_GO {
+        on_field(mut s, ev)
+    } else if ev.kind == EV_KEY {
+        on_files_key(mut s, ev.x, ev.data)
+    } else if ev.kind == EV_LEAVE {
+        s.hover = .None
+        draw_files(mut s)
+    } else if ev.kind == EV_MOVE {
+        let at = core.files.hit(s.boxes, ev.x.to_i64(), ev.y.to_i64())
+        if at == s.hover { return }
+        s.hover = at
+        draw_files(mut s)
+    } else if ev.kind == EV_DOWN {
+        s.press = core.files.hit(s.boxes, ev.x.to_i64(), ev.y.to_i64())
+        // Tabs answer at once, as in a browser.
+        if s.press is .Some(part) { if part is .Tab(i) { if i != s.current { show_tab(mut s, i) } } }
+    } else if ev.kind == EV_UP {
+        let at = core.files.hit(s.boxes, ev.x.to_i64(), ev.y.to_i64())
+        let held = s.press
+        s.press = .None
+        if at == held { if at is .Some(part) { on_part(mut s, part) } }
+    } else if ev.kind == EV_MIDDLE {
+        if core.files.hit(s.boxes, ev.x.to_i64(), ev.y.to_i64()) is .Some(part) {
+            match part {
+                .Tab(i) => close_tab(mut s, i)
+                .CloseTab(i) => close_tab(mut s, i)
+                .Place(i) => {
+                    let place = s.places[i].place.clone()
+                    let _ = open_tab(mut s, place)
+                }
+                .Crumb(i) => {
+                    let place = s.crumbs[i].place.clone()
+                    let _ = open_tab(mut s, place)
+                }
+                _ => {}
+            }
+        }
+    } else if ev.kind == EV_RIGHT {
+        on_files_right(mut s, ev)
+    } else if ev.kind == EV_WHEEL {
+        s.scroll += if ev.data > 0 { -2 } else { 2 }
+        arrange(mut s)
+    }
+}
+
+fn on_place(mut s: Files, ev: Event) needs { Host } {
+    for i in 0..s.tabs.len() {
+        if s.tabs[i].id != ev.x { continue }
+        if ev.y != 0 {
+            s.tabs[i].going = .New
+            s.note = "The folder could not be opened."
+            draw_files(mut s)
+            return
+        }
+        let place = files_text(ev.x, 0)
+        let name = files_text(ev.x, 1)
+        core.files.arrived(mut s.tabs[i], place, name)
+        if i == s.current {
+            s.typing = false
+            load_crumbs(mut s)
+        }
+        arrange(mut s)
+        count(mut s)
+        return
+    }
+}
+
+fn on_field(mut s: Files, ev: Event) needs { Host } {
+    if ev.x == 1 {
+        // The filter: Enter keeps it, Escape clears it; the keyboard goes back to the list.
+        if ev.y == 0 { Host.files_filter() }
+        Host.files_do(5)
+        return
+    }
+    if !s.typing { return }
+    s.typing = false
+    if ev.y != 0 {
+        let typed = files_text(0, 4)
+        s.note = ""
+        s.tabs[s.current].going = .New
+        if typed.trim().len() > 0 && !Host.files_typed(s.tabs[s.current].id, std.bytes.of_str(typed)) { s.note = "${typed} was not found." }
+    }
+    arrange(mut s)
+    Host.files_do(5)
+}
+
+fn type_address(mut s: Files) needs { Host } {
+    s.typing = true
+    arrange(mut s)
+    Host.files_edit(0, std.bytes.of_str(s.tabs[s.current].at))
+}
+
+fn on_files_key(mut s: Files, key: i32, held: i64) needs { Host } {
+    let count = s.tabs.len()
+    if held == HELD_ALT {
+        if key == 0x25 { travel(mut s, .Back) }
+        if key == 0x27 { travel(mut s, .Ahead) }
+        if key == 0x26 { up(mut s) }
+        if key == 0x44 { type_address(mut s) }
+        return
+    }
+    if key == 9 {
+        show_tab(mut s, if held & HELD_SHIFT != 0 { (s.current + count - 1) % count } else { (s.current + 1) % count })
+    } else if held & HELD_SHIFT != 0 {
+        Host.files_do(4)
+    } else if key == 0x54 {
+        let place = s.tabs[s.current].at.clone()
+        let _ = open_tab(mut s, place)
+    } else if key == 0x57 {
+        close_tab(mut s, s.current)
+    } else if key == 0x4E {
+        Host.files_window(std.bytes.of_str(s.tabs[s.current].at))
+    } else if key == 0x4C || key == 0x73 {
+        type_address(mut s)
+    } else if key == 0x46 || key == 0x45 {
+        Host.files_edit(1, [])
+    } else if key == 0x74 {
+        Host.files_do(3)
+    } else if key == 8 {
+        travel(mut s, .Back)
+    } else if key >= 0x31 && key <= 0x39 {
+        let i = (key - 0x31).to_u64()
+        // Ctrl+9 is the last tab, as in browsers.
+        if key == 0x39 { show_tab(mut s, count - 1) } else if i < count { show_tab(mut s, i) }
+    }
+}
+
+fn on_part(mut s: Files, part: core.files.Part) needs { Host } {
+    match part {
+        .CloseTab(i) => close_tab(mut s, i)
+        .NewTab => { let _ = open_tab(mut s, HOME) }
+        .Minimize => Host.files_do(0)
+        .Maximize => Host.files_do(1)
+        .Close => Host.files_do(2)
+        .Back => travel(mut s, .Back)
+        .Ahead => travel(mut s, .Ahead)
+        .Up => up(mut s)
+        .Refresh => Host.files_do(3)
+        .Crumb(i) => {
+            // The last part is the folder itself: a click there is meant for the address.
+            if i + 1 == s.crumbs.len() { type_address(mut s) } else {
+                let place = s.crumbs[i].place.clone()
+                go(mut s, place, .New)
+            }
+        }
+        .Address => type_address(mut s)
+        .NewFolder => Host.files_do(4)
+        .View => view_menu(mut s)
+        .Filter => Host.files_edit(1, [])
+        .Place(i) => {
+            let place = s.places[i].place.clone()
+            go(mut s, place, .New)
+        }
+        _ => {}
+    }
+}
+
+fn view_menu(mut s: Files) needs { Host } {
+    let names: Vec<str> = ["Details", "List", "Tiles", "Medium icons", "Large icons", "Extra large icons"]
+    let now = Host.files_view()
+    let items = ""
+    for i in 0..names.len() {
+        if i > 0 { items.push("\n") }
+        items.push("${if i.to_i32() == now { "*" } else { "" }}${names[i]}")
+    }
+    let .Some(b) = core.files.find(s.boxes, .View) else { return }
+    let pick = Host.files_menu(b.x.to_i32(), (b.y + b.height).to_i32(), std.bytes.of_str(items))
+    if pick >= 0 { Host.files_do(10 + pick) }
+}
+
+fn on_files_right(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
+    let .Some(part) = core.files.hit(s.boxes, ev.x.to_i64(), ev.y.to_i64()) else { return }
+    if part is .Tab(i) {
+        let pick = Host.files_menu(ev.x, ev.y, std.bytes.of_str("Duplicate tab\n${if s.tabs.len() == 1 { "~" } else { "" }}Close other tabs\nClose tab"))
+        if pick == 0 {
+            let place = s.tabs[i].at.clone()
+            let _ = open_tab(mut s, place)
+        }
+        if pick == 1 {
+            let keep = s.tabs[i].id
+            show_tab(mut s, i)
+            let at: u64 = 0
+            while at < s.tabs.len() { if s.tabs[at].id == keep { at += 1 } else { close_tab(mut s, at) } }
+        }
+        if pick == 2 { close_tab(mut s, i) }
+        return
+    }
+    let place = s.tabs[s.current].at.clone()
+    let row: Option<u64> = .None
+    if part is .Place(i) {
+        place = s.places[i].place.clone()
+        row = .Some(i)
+    } else if part != .Pane { return }
+    let pinned = s.settings.pins.contains(place)
+    let first = if row is .Some(_) { "Open in new tab\nOpen in new window\n-\n" } else { "" }
+    let change = if pinned { "Unpin" } else if row is .Some(_) { "Pin" } else { "Pin this folder" }
+    let pick = Host.files_menu(ev.x, ev.y, std.bytes.of_str("${first}${change}"))
+    if row is .Some(_) {
+        if pick == 0 { let _ = open_tab(mut s, place) }
+        if pick == 1 { Host.files_window(std.bytes.of_str(place)) }
+    }
+    if pick == (if row is .Some(_) { 3 } else { 0 }) {
+        // The file may have changed in another window since this one read it.
+        let text = std.sys.Fs.read_text(files_path()) catch { _ => "" }
+        if text.len() > 0 { s.settings.pins = core.files.parse(text).pins }
+        let kept: Vec<str> = []
+        for p in s.settings.pins { if p != place { kept.push(p.clone()) } }
+        if !pinned { kept.push(place) }
+        s.settings.pins = kept
+        write_files(s)
+        load_places(mut s)
+        arrange(mut s)
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn d(s: Files, v: i64) -> i64 { core.metrics.px(v, s.scale) }
+
+/// After a change of size, tabs, address or pane: every part gets its place, then all is drawn.
+fn arrange(mut s: Files) needs { Host } {
+    if s.width == 0 { return }
+    let widths: Vec<i64> = []
+    for c in s.crumbs { widths.push(Host.measure(d(s, 12).to_i32(), 0, std.bytes.of_str(c.name)).to_i64() + d(s, 22)) }
+    let rows = (s.height - d(s, core.files.TABS + core.files.TOOLS + core.files.STATUS) - d(s, 24)) / d(s, core.files.ROW)
+    let most = s.places.len().to_i64() - rows
+    if s.scroll > most { s.scroll = most }
+    if s.scroll < 0 { s.scroll = 0 }
+    s.boxes = core.files.layout(s.width, s.height, s.scale, core.files.Content {
+        tabs: s.tabs.len(), crumbs: if s.typing { [] } else { widths }, places: s.places.len(), gaps: s.gaps.clone(), scroll: s.scroll
+    })
+    if core.files.find(s.boxes, .List) is .Some(b) { Host.files_list(b.x.to_i32(), b.y.to_i32(), b.width.to_i32(), b.height.to_i32()) }
+    if core.files.find(s.boxes, .NewTab) is .Some(plus) {
+        if core.files.find(s.boxes, .Minimize) is .Some(small) {
+            if core.files.find(s.boxes, .Maximize) is .Some(big) {
+                Host.files_caption((plus.x + plus.width).to_i32(), small.x.to_i32(), big.height.to_i32(), big.x.to_i32(), big.width.to_i32())
+            }
+        }
+    }
+    let c = colors(s.theme)
+    let size = d(s, 12)
+    let high = d(s, 18)
+    if core.files.find(s.boxes, .Filter) is .Some(b) {
+        Host.files_field(1, (b.x + d(s, 28)).to_i32(), (b.y + (b.height - high) / 2).to_i32(), (b.width - d(s, 42)).to_i32(), high.to_i32(), size.to_i32(), c.text, field_color(s))
+    }
+    if core.files.find(s.boxes, .Address) is .Some(b) {
+        let w = if s.typing { b.width - d(s, 20) } else { 0 }
+        Host.files_field(0, (b.x + d(s, 10)).to_i32(), (b.y + (b.height - high) / 2).to_i32(), w.to_i32(), high.to_i32(), size.to_i32(), c.text, field_color(s))
+    }
+    if s.tabs.len() > 0 { Host.files_title(std.bytes.of_str(s.tabs[s.current].name), s.theme.light != 0) }
+    draw_files(mut s)
+}
+
+fn field_color(s: Files) -> u32 { if s.theme.light != 0 { 0xFFFFFFFF } else { 0xFF2B2B2B } }
+
+fn draw_files(mut s: Files) needs { Host } {
+    if s.width == 0 { return }
+    let c = colors(s.theme)
+    let font = d(s, 12)
+    let small = d(s, 10)
+    let icon = d(s, 16)
+    Host.panel_size(s.width.to_i32(), s.height.to_i32())
+    fill(PANEL, 0, 0, s.width, s.height, 0, c.back)
+    // From the back to the front: the list of parts starts with the smallest.
+    for k in 0..s.boxes.len() {
+        let b = s.boxes[s.boxes.len() - 1 - k]
+        let hot = s.hover == .Some(b.part)
+        match b.part {
+            .Tab(i) => {
+                let here = i == s.current
+                if here { fill(PANEL, b.x + d(s, 2), d(s, 3), b.width - d(s, 4), b.height - d(s, 5), d(s, 5), c.active) } else if hot { fill(PANEL, b.x + d(s, 2), d(s, 3), b.width - d(s, 4), b.height - d(s, 5), d(s, 5), c.hover) }
+                let t = s.tabs[i]
+                if t.at.len() > 0 { Host.icon(PANEL, (b.x + d(s, 10)).to_i32(), ((b.height - icon) / 2).to_i32(), icon.to_i32(), Host.files_icon(std.bytes.of_str(t.at), icon.to_i32())) }
+                label(PANEL, b.x + d(s, 32), 0, b.width - d(s, 58), b.height, font, 0, if here { c.text } else { c.dim }, t.name)
+            }
+            .CloseTab(i) => {
+                if hot { fill(PANEL, b.x + d(s, 3), d(s, 6), b.width - d(s, 8), b.height - d(s, 11), d(s, 4), c.active) }
+                if hot || i == s.current { symbol(PANEL, b.x, b.y, b.width - d(s, 2), b.height, d(s, 8), c.text, 0xE8BB) }
+            }
+            .NewTab => button(s, c, b, hot, small, 0xE710, true)
+            .Minimize => caption(s, c, b, hot, 0xE921)
+            .Maximize => caption(s, c, b, hot, if Host.files_full() { 0xE923 } else { 0xE922 })
+            .Close => {
+                if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, 0xFFC42B1C) }
+                symbol(PANEL, b.x, b.y, b.width, b.height, small, if hot { 0xFFFFFFFF } else { c.text }, 0xE8BB)
+            }
+            .Back => button(s, c, b, hot, font, 0xE72B, can(s, .Back))
+            .Ahead => button(s, c, b, hot, font, 0xE72A, can(s, .Ahead))
+            .Up => button(s, c, b, hot, font, 0xE74A, s.crumbs.len() > 1)
+            .Refresh => button(s, c, b, hot, font, 0xE72C, true)
+            .NewFolder => button(s, c, b, hot, d(s, 14), 0xE8F4, true)
+            .View => button(s, c, b, hot, d(s, 14), 0xECA5, true)
+            .Filter => {
+                fill(PANEL, b.x + d(s, 2), b.y + d(s, 4), b.width - d(s, 8), b.height - d(s, 8), d(s, 4), field_color(s))
+                symbol(PANEL, b.x + d(s, 6), b.y, d(s, 20), b.height, d(s, 11), c.dim, 0xE71C)
+            }
+            .Address => fill(PANEL, b.x + d(s, 2), b.y + d(s, 4), b.width - d(s, 4), b.height - d(s, 8), d(s, 4), field_color(s))
+            .Crumb(i) => {
+                let last = i + 1 == s.crumbs.len()
+                if hot { fill(PANEL, b.x, b.y + d(s, 6), b.width - (if last { 0 } else { d(s, 12) }), b.height - d(s, 12), d(s, 3), c.active) }
+                label(PANEL, b.x + d(s, 5), b.y, b.width - d(s, if last { 6 } else { 16 }), b.height, font, 0, if last { c.text } else { c.dim }, s.crumbs[i].name)
+                if !last { symbol(PANEL, b.x + b.width - d(s, 12), b.y, d(s, 12), b.height, d(s, 7), c.dim, 0xE76C) }
+            }
+            .Place(i) => draw_place(s, c, b, s.places[i], hot)
+            .Status => {
+                let size = s.picked
+                let text = if s.note.len() > 0 { s.note.clone() } else {
+                    core.files.status_text(size.items.to_i64(), size.selected.to_i64(), size.size, size.sized != 0)
+                }
+                label(PANEL, d(s, 12), b.y, b.width - d(s, 24), b.height, d(s, 11), 0, if s.note.len() > 0 { c.text } else { c.dim }, text)
+            }
+            _ => {}
+        }
+    }
+    Host.present(PANEL)
+}
+
+fn can(s: Files, going: core.files.Going) -> bool {
+    if s.tabs.len() == 0 { return false }
+    core.files.target(s.tabs[s.current], going) is .Some(_)
+}
+
+fn caption(s: Files, c: Colors, b: core.files.Box, hot: bool, code: i64) needs { Host } {
+    if hot { fill(PANEL, b.x, b.y, b.width, b.height, 0, c.active) }
+    symbol(PANEL, b.x, b.y, b.width, b.height, d(s, 10), c.text, code)
+}
+
+fn button(s: Files, c: Colors, b: core.files.Box, hot: bool, size: i64, code: i64, on: bool) needs { Host } {
+    if hot && on { fill(PANEL, b.x + d(s, 2), b.y + d(s, 4), b.width - d(s, 4), b.height - d(s, 8), d(s, 4), c.active) }
+    symbol(PANEL, b.x, b.y, b.width, b.height, size, if on { c.text } else { c.active }, code)
+}
+
+fn draw_place(s: Files, c: Colors, b: core.files.Box, row: Row2, hot: bool) needs { Host } {
+    let here = s.tabs.len() > 0 && s.tabs[s.current].at == row.place
+    if here || hot { fill(PANEL, b.x + d(s, 4), b.y + 1, b.width - d(s, 8), b.height - 2, d(s, 4), if here { c.active } else { c.hover }) }
+    let icon = d(s, 16)
+    Host.icon(PANEL, (b.x + d(s, 12)).to_i32(), (b.y + (b.height - icon) / 2).to_i32(), icon.to_i32(), Host.files_icon(std.bytes.of_str(row.place), icon.to_i32()))
+    let meter: i64 = if row.used >= 0 { d(s, 34) } else { 0 }
+    label(PANEL, b.x + d(s, 36), b.y, b.width - d(s, 48) - meter, b.height, d(s, 12), 0, c.text, row.name)
+    if row.used < 0 { return }
+    // How full the drive is.
+    let x = b.x + b.width - d(s, 12) - d(s, 28)
+    let y = b.y + b.height / 2 - d(s, 1)
+    fill(PANEL, x, y, d(s, 28), d(s, 3), d(s, 1), c.active)
+    fill(PANEL, x, y, d(s, 28) * row.used / 100, d(s, 3), d(s, 1), if row.used >= 90 { 0xFFD9534F } else { c.accent })
+}

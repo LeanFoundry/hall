@@ -24,6 +24,13 @@ pub const EV_TEXT: i32 = 14
 pub const EV_KEY: i32 = 15
 pub const EV_BLUR: i32 = 16
 pub const EV_READY: i32 = 17
+/// From the file manager: folder opened in tab x (y 1: failed), new size x y at scale data, folder chosen in tab x (data 1: for a new tab),
+/// selection changed, field x left (y 1: with Enter).
+pub const EV_PLACE: i32 = 18
+pub const EV_SIZE: i32 = 19
+pub const EV_ENTER: i32 = 20
+pub const EV_PICK: i32 = 21
+pub const EV_GO: i32 = 22
 
 @repr(C) @derive(Copy)
 pub struct BarInfo { pub x: i32, pub y: i32, pub width: i32, pub height: i32, pub scale: i32 }
@@ -54,7 +61,7 @@ pub extern service Host {
     fn measure(size: i32, face: i32, text: [u8]) -> i32 = "wb_measure"
     fn icon(s: i32, x: i32, y: i32, size: i32, icon: i64) = "wb_icon"
     fn present(s: i32) = "wb_present"
-    fn theme(mut out: Theme) = "wb_theme"
+    fn theme(apps: bool, mut out: Theme) = "wb_theme"
 
     fn panel_size(w: i32, h: i32) = "wb_panel_size"
     fn panel_show(x: i32, y: i32) = "wb_panel_show"
@@ -103,6 +110,29 @@ pub extern service Host {
     fn exists(path: [u8]) -> bool = "wb_exists"
     fn open(target: [u8], how: i32) = "wb_open"
     fn copy(text: [u8]) = "wb_copy"
+
+    fn files_start(at: BarInfo) = "wb_files_start"
+    fn files_open(full: bool) = "wb_files_open"
+    fn files_go(tab: i32, place: [u8]) -> bool = "wb_files_go"
+    fn files_typed(tab: i32, place: [u8]) -> bool = "wb_files_typed"
+    fn files_show(tab: i32) = "wb_files_show"
+    fn files_drop(tab: i32) = "wb_files_drop"
+    fn files_list(x: i32, y: i32, w: i32, h: i32) = "wb_files_list"
+    fn files_text(tab: i32, what: i32, mut out: [u8]) -> u64 = "wb_files_text"
+    fn files_icon(place: [u8], size: i32) -> i64 = "wb_files_icon"
+    fn files_name(place: [u8], mut out: [u8]) -> u64 = "wb_files_name"
+    fn files_count(mut out: Selection) = "wb_files_count"
+    fn files_view() -> i32 = "wb_files_view"
+    fn files_do(what: i32) = "wb_files_do"
+    fn files_field(which: i32, x: i32, y: i32, w: i32, h: i32, size: i32, color: u32, back: u32) = "wb_files_field"
+    fn files_edit(which: i32, text: [u8]) = "wb_files_edit"
+    fn files_filter() = "wb_files_filter"
+    fn files_menu(x: i32, y: i32, items: [u8]) -> i32 = "wb_files_menu"
+    fn files_caption(left: i32, right: i32, height: i32, button: i32, width: i32) = "wb_files_caption"
+    fn files_title(text: [u8], light: bool) = "wb_files_title"
+    fn files_full() -> bool = "wb_files_full"
+    fn files_place(mut out: BarInfo) = "wb_files_place"
+    fn files_window(place: [u8]) = "wb_files_window"
 
     fn other_taskbar(mut out: [u8]) -> u64 = "wb_other_taskbar"
     fn taskbar_state() -> i32 = "wb_taskbar_state"

@@ -126,7 +126,7 @@ fn close_search(mut s: Search) needs { Host } {
 
 fn open_search(mut s: Search) needs { Host } {
     Host.search_place(mut s.place)
-    Host.theme(mut s.theme)
+    Host.theme(false, mut s.theme)
     s.query = ""
     s.rows = []
     s.top = 0

@@ -4,6 +4,7 @@
 /// winblood --live   the guard: runs the bar in place of the Windows taskbar and puts that back at the end
 /// winblood --bar N  the bar itself, started by the guard; N is the taskbar state to restore
 /// winblood --search the search window, started by the bar; with "show" it opens at once
+/// winblood --files [folder]  the file manager
 /// winblood --quit   closes the running bar
 namespace bar
 
@@ -20,6 +21,8 @@ pub fn main() -> u8 {
             run(true, state.to_i32())
         } else if mode == "--search" {
             search(args.len() > 1 && args[1] == "show")
+        } else if mode == "--files" {
+            files(if args.len() > 1 { args[1].clone() } else { "" })
         } else if mode == "--quit" {
             if !Host.close_running() { Host.say(std.bytes.of_str("WinBlood is not running.")) }
         } else {

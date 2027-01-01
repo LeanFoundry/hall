@@ -128,7 +128,7 @@ pub fn load_status(mut s: State) needs { Host } {
     let status = s.status
     let theme = s.theme
     Host.status(mut status)
-    Host.theme(mut theme)
+    Host.theme(false, mut theme)
     let clock = clock_text(false)
     if status != s.status || theme != s.theme || clock != s.clock { s.dirty = true }
     s.status = status

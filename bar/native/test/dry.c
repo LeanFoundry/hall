@@ -20,6 +20,7 @@ void __wrap_wb_search(bool show) { say("search", show, 0); }
 void __wrap_wb_search_quit(void) { say("search_quit", 0, 0); }
 void __wrap_wb_open(const uint8_t *target, size_t n, int32_t how) { fprintf(stderr, "open %d %.*s\n", how, (int)n, target); fflush(stderr); }
 void __wrap_wb_copy(const uint8_t *text, size_t n) { fprintf(stderr, "copy %.*s\n", (int)n, text); fflush(stderr); }
+void __wrap_wb_files_window(const uint8_t *place, size_t n) { fprintf(stderr, "window %.*s\n", (int)n, place); fflush(stderr); }
 HWND __wrap_explorer_taskbar(void) { return nullptr; }
 void __wrap_hide_explorer_taskbar(void) {}
 void __wrap_reserve_strips(void) {}
@@ -31,5 +32,16 @@ BOOL dry_broadcast(HWND, UINT, WPARAM, LPARAM) { say("broadcast", 0, 0); return 
 BOOL dry_front(HWND) { return TRUE; }
 HWND dry_focus(HWND) { return nullptr; }
 BOOL dry_hotkey(HWND, int, UINT, UINT) { return TRUE; }
+// The file manager shows behind everything else and leaves the keyboard alone.
+static LRESULT CALLBACK stay_back(int what, WPARAM wp, LPARAM lp) {
+    return what == HCBT_ACTIVATE || what == HCBT_SETFOCUS ? 1 : CallNextHookEx(nullptr, what, wp, lp);
+}
+BOOL dry_show(HWND h, int how) {
+    static HHOOK hook;
+    if (!hook) hook = SetWindowsHookExW(WH_CBT, stay_back, nullptr, GetCurrentThreadId());
+    return how == SW_SHOWNORMAL ? SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) : ShowWindow(h, how);
+}
+HWND dry_foreground(void) { return nullptr; }
 // The renamed functions are still declared as imports from a DLL.
-void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_dry_front = dry_front, *__imp_dry_focus = dry_focus, *__imp_dry_hotkey = dry_hotkey;
+void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_dry_front = dry_front, *__imp_dry_focus = dry_focus, *__imp_dry_hotkey = dry_hotkey,
+     *__imp_dry_show = dry_show, *__imp_dry_foreground = dry_foreground;

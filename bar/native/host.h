@@ -35,7 +35,7 @@ typedef struct {
 
 enum {
     EV_TICK, EV_QUIT, EV_WINDOWS, EV_TRAY, EV_SCREEN, EV_MOVE, EV_LEAVE, EV_DOWN, EV_UP, EV_RIGHT, EV_MIDDLE, EV_WHEEL, EV_FLASH,
-    EV_HOTKEY, EV_TEXT, EV_KEY, EV_BLUR, EV_READY
+    EV_HOTKEY, EV_TEXT, EV_KEY, EV_BLUR, EV_READY, EV_PLACE, EV_SIZE, EV_ENTER, EV_PICK, EV_GO
 };
 
 extern Surface surfaces[SURFACES];
@@ -49,7 +49,12 @@ size_t narrow(const wchar_t *from, uint8_t *to, size_t cap);
 void widen(const uint8_t *from, size_t len, wchar_t *to, int cap);
 LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp);
 COLORREF gdi(uint32_t color);
+void dark_menus(void);
+void pump_on_fiber(bool (*first)(MSG *));
+void yield(void);
 void process_path(DWORD pid, wchar_t *out, DWORD cap);
+
+int32_t wb_menu(int32_t x, int32_t y, const uint8_t *text, size_t len);
 
 // shell.c
 HWND explorer_taskbar(void);
