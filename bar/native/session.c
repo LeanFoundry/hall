@@ -301,7 +301,9 @@ static HANDLE one;
 
 bool wb_guard(void) {
     if (!one) one = CreateMutexW(nullptr, FALSE, L"HallGuard");
-    DWORD got = WaitForSingleObject(one, 30000);
+    DWORD got = WaitForSingleObject(one, 0);
+    if (got == WAIT_TIMEOUT && FindWindowW(L"HallBar", nullptr)) return false; // it runs, and is not about to end
+    if (got == WAIT_TIMEOUT) got = WaitForSingleObject(one, 30000);
     return got == WAIT_OBJECT_0 || got == WAIT_ABANDONED;
 }
 
@@ -430,6 +432,6 @@ bool wb_shell_now(int32_t want) {
 
 bool wb_shell_ask(void) {
     return MessageBoxW(window, L"Explorer closes, and its folder windows with it. Other programs stay open. Hall then shows the desktop.\n\n"
-        L"To come back, switch this off again. If Hall does not answer: press Ctrl+Alt+Del, choose Task Manager, and run explorer.exe.",
-        L"Hall Settings", MB_OKCANCEL | MB_ICONINFORMATION) == IDOK;
+        L"To come back, switch off \"Run without Explorer now\" in Hall Settings. If Hall does not answer: press Ctrl+Alt+Del, choose Task Manager, and run explorer.exe.",
+        L"Hall", MB_OKCANCEL | MB_ICONINFORMATION) == IDOK;
 }

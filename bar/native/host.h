@@ -97,8 +97,12 @@ bool startup_on(int i, const wchar_t **command, bool *file);
 // settings.c
 bool switch_keys(MSG *m);
 
-// setup.c
+// setup.c, and what it needs of the others
 void start_entries(void);
+bool wb_close_running(void);
+bool wb_guard(void);
+bool wb_autostart(int32_t want);
+bool wb_shell_entry(int32_t want);
 
 // photo.c
 extern const wchar_t *const photo_kinds[]; // ends with a null

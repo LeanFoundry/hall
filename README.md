@@ -19,39 +19,40 @@ You need Windows 11 on x86-64 with AVX2 (Intel Haswell, AMD Zen or newer).
 1. Download `hall-vX.Y.Z-windows-x64.zip` and `SHA256SUMS` from the [latest release](https://github.com/LeanFoundry/hall/releases/latest). In PowerShell, compare `(Get-FileHash <file>).Hash` with the line in `SHA256SUMS`.
 2. Unpack it to a folder where it can stay, such as `%LOCALAPPDATA%\Programs\Hall`.
 3. The program is not code-signed. If SmartScreen warns, choose **More info**, then **Run anyway**.
-4. Run `hall.exe` to see the bar above your taskbar, as a preview. Right-click it and quit.
-5. Run `hall.exe --live` to have it take the taskbar's place.
+4. Run `hall.exe`. Choose **Install or update** to add Hall to the Start menu and to "Open with". A web page then explains each entry.
+5. Open **Hall Taskbar** in the Start menu to have Hall take the taskbar's place. To look at it first, run `hall.exe --preview`, and right-click it to quit.
 6. In its settings, switch on **Start when I sign in** and **Open folders with Hall** if you like them.
+
+To move Hall, move the folder and choose **Install or update** again: what was switched on then starts from the new place.
 
 Hall needs no administrator rights and writes only to your own user account, except for what you switch in `hall --tune`.
 
 ### Remove
 
-Switch off **Start when I sign in**, **Open folders with Hall** and **Replace Explorer from the next sign-in** in the settings first, and switch on again in `hall --tune` what you switched off there. Then run `hall.exe --quit`, which brings the Windows taskbar back, and in PowerShell:
+1. Switch on again in `hall --tune` what you switched off there.
+2. Run `hall.exe` and choose **Uninstall**. Hall closes, the Windows taskbar or Explorer comes back, and Hall's entries in the Start menu, "Open with", the folders and the sign-in go.
+3. Delete the folder with the program, and in PowerShell what Hall remembered:
 
 ```powershell
-Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hall *.lnk"
-Remove-Item -Recurse HKCU:\Software\Classes\Hall.Photo
 Remove-Item -Recurse "$env:APPDATA\Hall"
 Remove-Item -Recurse HKLM:\SOFTWARE\Hall    # as administrator, if you used hall --tune
 ```
-
-Last, delete the folder with the program.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `hall` | Preview above the taskbar in use. Changes nothing else. |
-| `hall --live` | Takes the place of the Windows taskbar. A guard process puts it back when the bar ends. |
+| `hall` | Asks whether to install or uninstall Hall. |
+| `hall --preview` | The bar above the taskbar in use. Changes nothing else. |
+| `hall --live` | Takes the place of the Windows taskbar. In the Start menu as Hall Taskbar. A guard process puts it back when the bar ends. |
 | `hall --search show` | Opens the search window. The bar starts it in the background. |
 | `hall --search start` | Opens the Start menu, or closes it. |
-| `hall --files [FOLDER]` | Opens the file manager. |
+| `hall --files [FOLDER]` | Opens the file manager. In the Start menu too. |
 | `hall --tasks` | Opens the Task Manager, which is in the Start menu and the bar's menu too. |
 | `hall --disk [X:]` | Shows what takes the room on a drive. In the Start menu and the bar's menu too. |
 | `hall --photo [FILE]` | Shows a picture and the others of its folder. In the Start menu and under "Open with" too. |
 | `hall --desktop` | Shows Hall's desktop in a window, to look at it while Explorer draws the real one. |
-| `hall --shell now` | Takes the place of Explorer until you sign out. |
+| `hall --shell now` | Takes the place of Explorer until you sign out. With `ask` instead of `now` it asks first, as Hall Shell in the Start menu does. |
 | `hall --settings` | Tray icons, bar items and height. In the Start menu and the bar's menu too. |
 | `hall --tune` | Switches off what slows Windows down. In the Start menu too. |
 | `hall --quit` | Closes the bar and the search window. |
@@ -219,7 +220,7 @@ build/host_test.exe           # filling boxes, compared with the plain formula
 build/photo_test.exe          # reading and drawing pictures, on ones it makes
 build/panels_test.exe         # the panels' lists and texts
 build/desktop_test.exe        # drawing the desktop's picture on two screens
-build/setup_test.exe          # the folder switch and "Open with", on registry keys of its own
+build/setup_test.exe          # installing, removing, the folder switch and "Open with", on registry keys of its own
 build/session_test.exe        # the sign-in entry and the sign-in programs, on registry keys of its own
 build/tray_test.exe           # the space for other programs' bars
 build/keys_test.exe           # placing windows for the shortcuts

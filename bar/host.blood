@@ -285,4 +285,7 @@ pub extern service Host {
     fn run_bar(state: i32, mut seconds: i32) -> i64 = "wb_run_bar"
     fn restore(state: i32) = "wb_restore"
     fn close_running() -> bool = "wb_close_running"
+    /// What the user chose: 0 nothing, 1 install, 2 remove.
+    fn setup_ask() -> i32 = "wb_setup_ask"
+    fn setup(want: bool) = "wb_setup"
 }
