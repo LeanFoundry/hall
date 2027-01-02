@@ -156,7 +156,7 @@ fn run(live: bool, state: i32) -> u8 needs { Host, std.sys.Env, std.sys.Fs } {
         status: Status { volume: -1, muted: 0, network: 0, battery: -1, charging: 0 }
         theme: Theme { light: 0, accent: 0xFF0078D4 }
         clock: "", checked: 0, hover: .None, since: 0, quiet: false, press: .None, press_x: 0, dragged: false
-        panel: .Closed, panel_bar: 0, in_panel: false, cells: [], cell: .None, view: no_view(), away: [], places: [], dirty: true
+        panel: .Closed, panel_bar: 0, in_panel: false, cells: [], cell: .None, view: no_view(), away: [], places: [], recent: [], choices: [], choice: 0, dirty: true
     }
     load_status(mut s)
     load_bars(mut s)
@@ -215,6 +215,9 @@ fn handle(mut s: State, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
         on_shortcut(mut s, ev.x)
     } else if ev.kind == EV_MEDIA {
         on_media(mut s, ev.x)
+    } else if s.panel == .Switch && ev.kind != EV_LEAVE {
+        // The bar stays still while the windows are shown.
+        if ev.surface == PANEL { on_switch(mut s, ev) }
     } else if ev.surface == PANEL {
         if is_view(s.panel) { on_view(mut s, ev) } else { on_panel(mut s, ev) }
     } else if ev.surface >= 0 && ev.surface.to_u64() < s.bars.len() {
@@ -230,6 +233,7 @@ fn spot(s: State, ev: Event) -> Option<Spot> needs { Host } {
 fn close_panel(mut s: State) needs { Host } {
     if s.panel == .Closed { return }
     if is_view(s.panel) { close_view(mut s) }
+    if s.panel == .Switch { Host.switch_end(true) }
     s.panel = .Closed
     s.in_panel = false
     s.cells = []
@@ -255,6 +259,10 @@ fn settle(mut s: State) needs { Host } {
     }
     if is_view(s.panel) {
         settle_view(mut s)
+        return
+    }
+    if s.panel == .Switch {
+        settle_switch(mut s)
         return
     }
     if s.panel == .Closed && Host.panels_news() {

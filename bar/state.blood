@@ -7,7 +7,7 @@ pub struct TrayIcon { pub id: i64, pub icon: i64, pub exe: str }
 pub struct Spot { pub surface: i32, pub part: core.layout.Part }
 
 @derive(Copy, Eq)
-pub enum Panel { Closed, Tip, Windows(u64), Tray, Sound, Network, Battery, Calendar, Clipboard, Emoji, Toast }
+pub enum Panel { Closed, Tip, Windows(u64), Tray, Sound, Network, Battery, Calendar, Clipboard, Emoji, Toast, Switch }
 
 @derive(Copy)
 pub enum Target { Window(i64), Close(i64), Icon(i64) }
@@ -50,6 +50,10 @@ pub struct State {
     /// The windows that Win+D put away, and where those at an edge stood before.
     pub away: Vec<i64>
     pub places: Vec<Put>
+    /// All windows, the last used first. `choices` is the same as it was when Alt+Tab opened its list, `choice` the chosen one there.
+    pub recent: Vec<i64>
+    pub choices: Vec<i64>
+    pub choice: u64
     pub dirty: bool
 }
 
@@ -103,6 +107,9 @@ pub fn load_windows(mut s: State) needs { Host } {
     }
     s.buttons = core.apps.sync(s.buttons, found)
     s.foreground = Host.foreground()
+    let open: Vec<i64> = []
+    for w in found { open.push(w.handle) }
+    s.recent = core.switcher.recent(s.recent, open, s.foreground)
     let still: Vec<i64> = []
     for h in s.flashing {
         if h != s.foreground { still.push(h) }

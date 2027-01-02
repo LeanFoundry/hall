@@ -68,6 +68,7 @@ static void present(Surface *s, HDC to) {
 LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     int s = surface_of(h);
     int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+    if (s == PANEL && switch_key(m, wp)) return 0;
     switch (m) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -337,6 +338,7 @@ bool wb_next(Event *out, int32_t timeout) {
             if (now - kept >= 1000) {
                 kept = now;
                 if (live) { hide_explorer_taskbar(); reserve_strips(); tray_keep(); }
+                if (alone) take_tab();
             }
         }
         if (head != tail) { *out = queue[head]; head = (head + 1) % 256; return true; }

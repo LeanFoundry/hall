@@ -11,6 +11,9 @@
 #define EXPLORER L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SessionInfo\\"
 #define RUN_ONCE L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce"
 #endif
+#ifndef TAB_WAIT
+#define TAB_WAIT 15000 // ms
+#endif
 
 enum { BAR, DESKTOP, PARTS };
 
@@ -267,10 +270,18 @@ static void end_frames(void) {
     end_all(L"SystemSettings.exe");
 }
 
+// The stand-in takes Alt+Tab when it starts, and its own list of windows may stay hidden. So the bar has to be first.
+static bool tab_taken(void) {
+    for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"HallListener", nullptr));) if (GetPropW(h, TAB_TAKEN)) return true;
+    return false;
+}
+
 static unsigned __stdcall keep_stores(void *after_explorer) {
-    bool left = after_explorer;
+    bool left = after_explorer, first = true;
     for (DWORD pause = 1000;; pause = min(pause * 2, 60000)) {
         if (left && end_all(L"explorer.exe")) { left = false; end_frames(); }
+        for (int i = 0; first && i < TAB_WAIT / 100 && !tab_taken() && WaitForSingleObject(enough, 100) == WAIT_TIMEOUT; i++) {}
+        first = false;
         ULONGLONG start = GetTickCount64();
         HANDLE on[] = { enough, run(stand_in, nullptr) };
         bool stop = WaitForMultipleObjects(on[1] ? 2 : 1, on, FALSE, on[1] ? INFINITE : 0) == WAIT_OBJECT_0;

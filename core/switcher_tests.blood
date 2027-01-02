@@ -1,0 +1,45 @@
+namespace core.switcher
+
+test "the window in front comes first, the others keep their order" {
+    assert recent([1, 2, 3], [1, 2, 3], 3) == [3, 1, 2]
+    assert recent([3, 1, 2], [1, 2, 3], 3) == [3, 1, 2]
+}
+
+test "closed windows go and new ones come last, until they are in front" {
+    assert recent([1, 2, 3], [3, 4, 1], 1) == [1, 3, 4]
+    assert recent([1, 2], [1, 2, 9], 9) == [9, 1, 2]
+}
+
+test "the desktop in front changes nothing" {
+    assert recent([2, 1], [1, 2], 0) == [2, 1]
+    assert recent([2, 1], [1, 2], 77) == [2, 1]
+}
+
+test "the first press goes to the window before this one" {
+    assert first([5, 6, 7], 5, false) == 1
+    assert first([5, 6, 7], 5, true) == 2
+}
+
+test "from the desktop it goes to the last used window" {
+    assert first([5, 6, 7], 0, false) == 0
+    assert first([5, 6, 7], 0, true) == 2
+}
+
+test "one window alone is chosen" {
+    assert first([5], 5, false) == 0
+    assert first([5], 5, true) == 0
+}
+
+test "past the end it starts again" {
+    assert step(0, 3, false) == 1
+    assert step(2, 3, false) == 0
+    assert step(0, 3, true) == 2
+    assert step(1, 3, true) == 0
+}
+
+test "a list that fits stays still, a longer one follows the choice" {
+    assert top(5, 10, 4) == 0
+    assert top(20, 10, 0) == 0
+    assert top(20, 10, 10) == 5
+    assert top(20, 10, 19) == 10
+}

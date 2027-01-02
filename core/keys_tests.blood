@@ -19,6 +19,11 @@ test "the digits are the buttons in their order, and 0 is the tenth" {
     assert of('2', 12) == .Some(.Another(1))
 }
 
+test "Alt+Tab goes through the windows, with Shift backwards" {
+    assert of(0x09, 1) == .Some(.Switch(false))
+    assert of(0x09, 5) == .Some(.Switch(true))
+}
+
 test "the lock and the keys of programs are left alone" {
     assert of('L', 8) is .None
     assert of('D', 0) is .None

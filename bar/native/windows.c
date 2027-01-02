@@ -19,9 +19,8 @@ typedef struct {
     HWND hwnd;
     DWORD pid;
     uint32_t facts;
-    bool seen, named, icon_stale;
-    int icon_size;
-    HICON icon;
+    bool seen, named;
+    struct { HICON icon; int size; bool stale; } icons[2]; // for the bar, and for the list of Alt+Tab
     wchar_t key[MAX_PATH], exe[MAX_PATH], name[128];
 } Window;
 
@@ -56,7 +55,7 @@ bool windows_message(UINT m, WPARAM wp, LPARAM lp) {
     if (wp == HSHELL_APPCOMMAND && alone) emit(EV_MEDIA, -1, GET_APPCOMMAND_LPARAM(lp), 0, 0);
     if (wp == HSHELL_REDRAW) {
         Window *w = find((HWND)lp);
-        if (w) w->icon_stale = true; // a new title often comes with a new icon
+        if (w) w->icons[0].stale = w->icons[1].stale = true; // a new title often comes with a new icon
     }
     return true;
 }
@@ -88,7 +87,7 @@ static BOOL CALLBACK add(HWND h, LPARAM) {
             list = realloc(list, (size_t)room * sizeof *list);
             if (!list) ExitProcess(3);
         }
-        list[count++] = (Window){ .hwnd = h, .pid = pid, .seen = true, .icon_stale = true, .facts = facts_of(h) };
+        list[count++] = (Window){ .hwnd = h, .pid = pid, .seen = true, .facts = facts_of(h) };
     }
     return TRUE;
 }
@@ -99,7 +98,7 @@ int32_t wb_windows(void) {
     int kept = 0;
     for (int i = 0; i < count; i++) {
         if (list[i].seen) list[kept++] = list[i];
-        else if (list[i].icon) DestroyIcon(list[i].icon);
+        else for (int k = 0; k < 2; k++) if (list[i].icons[k].icon) DestroyIcon(list[i].icons[k].icon);
     }
     return count = kept;
 }
@@ -315,9 +314,10 @@ int64_t wb_window_icon(int64_t window, int32_t size) {
     HWND h = (HWND)(intptr_t)window;
     Window *w = find(h);
     if (!w) return 0;
-    if (w->icon && w->icon_size == size && !w->icon_stale) return (int64_t)(intptr_t)w->icon;
+    int k = !w->icons[0].icon || w->icons[0].size == size ? 0 : 1;
+    if (w->icons[k].icon && w->icons[k].size == size && !w->icons[k].stale) return (int64_t)(intptr_t)w->icons[k].icon;
     name(w);
-    w->icon_stale = false;
+    w->icons[k].stale = false;
     HICON found = nullptr;
     if (packaged(w->key)) found = app_icon(w->key, w->exe, size);
     bool small = size <= 16;
@@ -328,11 +328,11 @@ int64_t wb_window_icon(int64_t window, int32_t size) {
     if (!found) found = app_icon(w->key, w->exe, size);
     HICON copy = CopyIcon(found); // the owner may destroy its own at any time
     if (copy) {
-        if (w->icon) DestroyIcon(w->icon);
-        w->icon = copy;
-        w->icon_size = size;
+        if (w->icons[k].icon) DestroyIcon(w->icons[k].icon);
+        w->icons[k].icon = copy;
+        w->icons[k].size = size;
     }
-    return (int64_t)(intptr_t)w->icon;
+    return (int64_t)(intptr_t)w->icons[k].icon;
 }
 
 int64_t wb_app_icon(const uint8_t *key, size_t key_len, const uint8_t *exe, size_t exe_len, int32_t size) {

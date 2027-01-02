@@ -196,6 +196,7 @@ Explorer's shortcuts belong to Hall then:
 
 | Keys | What they do |
 | --- | --- |
+| Alt+Tab, with Shift | The list of open windows, the last used first. Let Alt go to switch; arrows or a click choose too, Esc cancels |
 | Win, Ctrl+Esc | Start |
 | Win+S, Win+Q | Search |
 | Win+E, Win+R, Win+I | Files, Run, Windows' settings |
@@ -238,7 +239,7 @@ build/desktop_test.exe        # drawing the desktop's picture on two screens
 build/setup_test.exe          # installing, removing, the folder switch and "Open with", on registry keys of its own
 build/session_test.exe        # the sign-in entry and the sign-in programs, on registry keys of its own
 build/tray_test.exe           # the space for other programs' bars
-build/keys_test.exe           # placing windows for the shortcuts
+build/keys_test.exe           # Alt+Tab, and placing windows for the shortcuts
 build/snip_test.exe           # pictures of the screen
 build/clips_test.exe          # the list of copied texts
 build/media_test.exe          # the program that plays

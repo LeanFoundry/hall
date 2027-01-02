@@ -126,6 +126,11 @@ size_t below_ask(HWND me, const wchar_t *folder, const uint8_t *words, size_t le
 void below_take(const COPYDATASTRUCT *answer);
 void wb_search_quit(void);
 
+// keys.c
+#define TAB_TAKEN L"HallTabTaken" // on the listener once Alt+Tab is Hall's, or stays another program's
+void take_tab(void);
+bool switch_key(UINT m, WPARAM wp);
+
 // devices.c
 void devices_start(void);
 bool devices_message(UINT m, WPARAM wp, LPARAM lp);

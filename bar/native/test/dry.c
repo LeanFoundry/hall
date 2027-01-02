@@ -113,9 +113,11 @@ BOOL dry_show(HWND h, int how) {
     return how == SW_SHOWNORMAL ? SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) : ShowWindow(h, how);
 }
 HWND dry_foreground(void) { return nullptr; }
+// DRY_ALT: Alt is held.
+SHORT dry_alt(int) { return getenv("DRY_ALT") ? (SHORT)0x8000 : 0; }
 // The renamed functions are still declared as imports from a DLL.
 void *__imp_dry_track = dry_track, *__imp_dry_broadcast = dry_broadcast, *__imp_dry_front = dry_front, *__imp_dry_focus = dry_focus, *__imp_dry_hotkey = dry_hotkey, *__imp_dry_hook = dry_hook,
-     *__imp_dry_show = dry_show, *__imp_dry_foreground = dry_foreground;
+     *__imp_dry_show = dry_show, *__imp_dry_foreground = dry_foreground, *__imp_dry_alt = dry_alt;
 
 // With DRY_SAMPLE set the panels show sound, a battery and notifications that this PC may not have.
 typedef struct { const char *name, *xml; int32_t kind, value, flags; const wchar_t *app; } Sample; // `app`: whose icon it has

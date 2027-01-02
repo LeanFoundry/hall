@@ -1,0 +1,115 @@
+/// Alt+Tab: the list of windows while Alt is held.
+namespace bar
+
+const KEY_ALT: i32 = 18
+const LINE: i64 = 40
+const WIDE: i64 = 600
+
+fn switch_windows(mut s: State, back: bool) needs { Host } {
+    if s.panel == .Switch {
+        point_at(mut s, core.switcher.step(s.choice, s.choices.len(), back))
+        return
+    }
+    close_panel(mut s)
+    load_windows(mut s)
+    if s.recent.len() == 0 { return }
+    s.choices = s.recent.clone()
+    s.choice = core.switcher.first(s.choices, s.foreground, back)
+    s.panel = .Switch
+    // Alt was only tapped: no need to show anything.
+    if !Host.alt_held() {
+        take_choice(mut s)
+        return
+    }
+    let screens = work_areas(s)
+    let screen: u64 = if s.recent.contains(s.foreground) { core.snap.screen_of(screens, area_of(place_of(s.foreground))) } else { 0 }
+    s.panel_bar = screen.to_i32()
+    let work = screens[screen]
+    let wide = switch_width(s, work)
+    let high = switch_rows(s, work).to_i64() * switch_line(s) + 2 * switch_edge(s)
+    Host.panel_size(wide.to_i32(), high.to_i32())
+    draw_choices(s)
+    Host.panel_show((work.x + (work.width - wide) / 2).to_i32(), (work.y + (work.height - high) / 2).to_i32())
+    Host.switch_begin()
+}
+
+fn switch_line(s: State) -> i64 { core.metrics.px(LINE, scale_of(s, s.panel_bar)) }
+
+fn switch_edge(s: State) -> i64 { core.metrics.px(8, scale_of(s, s.panel_bar)) }
+
+fn switch_width(s: State, work: core.snap.Area) -> i64 {
+    let wide = core.metrics.px(WIDE, scale_of(s, s.panel_bar))
+    if wide > work.width - 40 { work.width - 40 } else { wide }
+}
+
+/// How many windows are in sight at once.
+fn switch_rows(s: State, work: core.snap.Area) -> u64 {
+    let room = ((work.height * 9 / 10 - 2 * switch_edge(s)) / switch_line(s)).to_u64()
+    if s.choices.len() < room { s.choices.len() } else { room }
+}
+
+fn draw_choices(s: State) needs { Host } {
+    let c = colors(s.theme)
+    let scale = scale_of(s, s.panel_bar)
+    let work = work_areas(s)[s.panel_bar.to_u64()]
+    let wide = switch_width(s, work)
+    let line = switch_line(s)
+    let edge = switch_edge(s)
+    let icon = core.metrics.px(24, scale)
+    let rows = switch_rows(s, work)
+    let top = core.switcher.top(s.choices.len(), rows, s.choice)
+    fill(PANEL, 0, 0, wide, rows.to_i64() * line + 2 * edge, 0, c.back)
+    for i in 0..rows {
+        let h = s.choices[top + i]
+        let y = edge + i.to_i64() * line
+        let chosen = top + i == s.choice
+        if chosen {
+            fill(PANEL, edge, y, wide - 2 * edge, line, edge / 2, c.active)
+            fill(PANEL, edge, y + line / 4, core.metrics.px(3, scale), line / 2, core.metrics.px(1, scale), c.accent)
+        }
+        let x = edge * 2 + core.metrics.px(4, scale)
+        Host.icon(PANEL, x.to_i32(), (y + (line - icon) / 2).to_i32(), icon.to_i32(), Host.window_icon(h, icon.to_i32()))
+        let from = x + icon + edge + edge / 2
+        let face: i32 = if chosen { 1 } else { 0 }
+        Host.text(PANEL, from.to_i32(), y.to_i32(), (wide - from - edge * 2).to_i32(), line.to_i32(), core.metrics.px(14, scale).to_i32(), face, 0, c.text, std.bytes.of_str(window_text(h, 0)))
+    }
+}
+
+fn point_at(mut s: State, i: u64) needs { Host } {
+    s.choice = i
+    draw_choices(s)
+    Host.present(PANEL)
+}
+
+/// The chosen window comes to the front before the panel goes, or Windows would pick a window itself in between.
+fn take_choice(mut s: State) needs { Host } {
+    let h = s.choices[s.choice]
+    if Host.window_there(h) {
+        Host.switch_end(false)
+        Host.act(h, 0)
+    }
+    close_panel(mut s)
+}
+
+fn settle_switch(mut s: State) needs { Host } {
+    if Host.pressed_elsewhere() {
+        Host.switch_end(false)
+        close_panel(mut s)
+    } else if !Host.alt_held() { take_choice(mut s) }
+}
+
+fn on_switch(mut s: State, ev: Event) needs { Host } {
+    let n = s.choices.len()
+    if ev.kind == EV_KEY {
+        if ev.x == KEY_ALT || ev.x == 13 { take_choice(mut s) }
+        else if ev.x == 27 { close_panel(mut s) }
+        else if ev.x == 37 || ev.x == 38 { point_at(mut s, core.switcher.step(s.choice, n, true)) }
+        else if ev.x == 39 || ev.x == 40 { point_at(mut s, core.switcher.step(s.choice, n, false)) }
+    } else if ev.kind == EV_UP {
+        let rows = switch_rows(s, work_areas(s)[s.panel_bar.to_u64()])
+        let y = ev.y.to_i64() - switch_edge(s)
+        if y < 0 || y / switch_line(s) >= rows.to_i64() { return }
+        s.choice = core.switcher.top(n, rows, s.choice) + (y / switch_line(s)).to_u64()
+        take_choice(mut s)
+    }
+}

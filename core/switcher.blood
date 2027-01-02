@@ -1,0 +1,27 @@
+/// Alt+Tab: the windows with the last used one first, and which of them is chosen.
+namespace core.switcher
+
+/// Brings the order up to date: closed windows go, new ones come last, and the one in front first.
+pub fn recent(old: [i64], now: Vec<i64>, front: i64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if now.contains(front) { out.push(front) }
+    for h in old { if now.contains(h) && !out.contains(h) { out.push(h) } }
+    for h in now { if !out.contains(h) { out.push(h) } }
+    out
+}
+
+/// What the first press chooses: the window before the one in front, or the last of all.
+pub fn first(list: [i64], front: i64, back: bool) -> u64 {
+    if back { list.len() - 1 } else if list.len() > 1 && list[0] == front { 1 } else { 0 }
+}
+
+pub fn step(at: u64, count: u64, back: bool) -> u64 {
+    if back { (at + count - 1) % count } else { (at + 1) % count }
+}
+
+/// The first row on the screen when only `fit` of them have room.
+pub fn top(count: u64, fit: u64, at: u64) -> u64 {
+    if count <= fit || at < fit / 2 { return 0 }
+    let wanted = at - fit / 2
+    if wanted > count - fit { count - fit } else { wanted }
+}

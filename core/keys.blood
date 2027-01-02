@@ -29,12 +29,15 @@ pub enum Do {
     Snap(core.snap.Arrow)
     /// To the screen on that side.
     Carry(core.snap.Arrow)
+    /// To the window used before; `true` goes the other way round.
+    Switch(bool)
 }
 
 /// `mods`: Alt 1, Ctrl 2, Shift 4, the Windows key 8, as Windows counts them.
 @derive(Copy)
 pub struct Key { pub vk: u32, pub mods: i64, pub act: Do }
 
+const ALT: i64 = 1
 const CTRL: i64 = 2
 const SHIFT: i64 = 4
 const WIN: i64 = 8
@@ -42,6 +45,8 @@ const ZERO: u32 = '0'
 
 pub fn all() -> Vec<Key> {
     let out: Vec<Key> = [
+        Key { vk: 0x09, mods: ALT, act: .Switch(false) }
+        Key { vk: 0x09, mods: ALT + SHIFT, act: .Switch(true) }
         Key { vk: 0x1B, mods: CTRL, act: .Start }
         Key { vk: 'S', mods: WIN, act: .Search }
         Key { vk: 'Q', mods: WIN, act: .Search }

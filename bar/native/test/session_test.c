@@ -3,6 +3,7 @@
 #define WINLOGON L"Software\\HallTestShell\\Winlogon"
 #define EXPLORER L"Software\\HallTestShell\\Session\\"
 #define RUN_ONCE L"Software\\HallTestShell\\RunOnce"
+#define TAB_WAIT 1500
 #include "../session.c"
 
 static int failed, checks;
@@ -74,6 +75,20 @@ static void entries(void) {
     check(!wcscmp(ran, L"first;!late;") && left_over, "gone after it has started");
     run_once(note);
     check(!wcscmp(ran, L"first;!late;"), "nothing twice");
+}
+
+// On a desktop of its own, so that a Hall in use does not count.
+static unsigned __stdcall waiting(void *) {
+    HDESK own = CreateDesktopW(L"HallSessionTest", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    check(own && SetThreadDesktop(own), "a desktop of its own");
+    RegisterClassW(&(WNDCLASSW){ .lpfnWndProc = DefWindowProcW, .lpszClassName = L"HallListener" });
+    check(!tab_taken(), "no bar yet");
+    HWND h = CreateWindowW(L"HallListener", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    check(!tab_taken(), "a bar that does not have Alt+Tab yet");
+    SetPropW(h, TAB_TAKEN, (HANDLE)1);
+    check(tab_taken(), "a bar that has it");
+    DestroyWindow(h);
+    return 0;
 }
 
 static void giving_way(void) {
@@ -152,6 +167,9 @@ int main(void) {
     programs();
     entries();
     giving_way();
+    HANDLE t = (HANDLE)_beginthreadex(nullptr, 0, waiting, nullptr, 0, nullptr);
+    WaitForSingleObject(t, 10000);
+    CloseHandle(t);
     leftovers();
     check(running(L"session_test.exe", nullptr, 0) && !running(L"no such program.exe", nullptr, 0), "programs of this session");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\HallTestShell");

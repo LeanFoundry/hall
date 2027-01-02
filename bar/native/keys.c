@@ -12,6 +12,20 @@ static void CALLBACK take_picture_key(HWND h, UINT, UINT_PTR timer, DWORD) {
     RegisterHotKey(listener, picture_id, MOD_NOREPEAT, VK_SNAPSHOT);
 }
 
+// Alt+Tab may still belong to an Explorer that is about to end: asked for again once a second until it is free.
+static struct { int id; UINT mods; bool ours; } tabs[2];
+static int tab_count, tries;
+
+void take_tab(void) {
+    bool all = true;
+    for (int i = 0; i < tab_count; i++) {
+        // It repeats while it is held.
+        if (!tabs[i].ours) tabs[i].ours = RegisterHotKey(listener, tabs[i].id, tabs[i].mods, VK_TAB);
+        all = all && tabs[i].ours;
+    }
+    if (tab_count && tries < 4 && (++tries == 4 || all)) { tries = 4; SetPropW(listener, TAB_TAKEN, (HANDLE)1); }
+}
+
 // The numbers of the keys count from 1, since 0 is none.
 void wb_hotkey(int32_t id, int32_t key, int32_t mods) {
     if (!alone) return;
@@ -21,8 +35,44 @@ void wb_hotkey(int32_t id, int32_t key, int32_t mods) {
         SetTimer(nullptr, 0, LATER, take_picture_key);
         return;
     }
+    if (key == VK_TAB && tab_count < 2) {
+        tabs[tab_count].id = id + 1;
+        tabs[tab_count++].mods = (UINT)mods;
+        return;
+    }
     bool again = key >= VK_LEFT && key <= VK_DOWN; // only the arrows repeat while they are held
     RegisterHotKey(listener, id + 1, (UINT)mods | (again ? 0 : MOD_NOREPEAT), (UINT)key);
+}
+
+// The panel has the keyboard while it shows the windows of Alt+Tab.
+static bool switching;
+static HWND came_from;
+
+void wb_switch_begin(void) {
+    came_from = GetForegroundWindow();
+    switching = true;
+    // Windows itself would go to another window with Alt+Esc.
+    for (int i = 0; i < 2; i++) RegisterHotKey(surfaces[PANEL].hwnd, i + 1, MOD_ALT | (i ? MOD_SHIFT : 0), VK_ESCAPE);
+    SetForegroundWindow(surfaces[PANEL].hwnd);
+    SetFocus(surfaces[PANEL].hwnd);
+}
+
+void wb_switch_end(bool back) {
+    if (!switching) return;
+    if (back && came_from) SetForegroundWindow(came_from);
+    for (int i = 0; i < 2; i++) UnregisterHotKey(surfaces[PANEL].hwnd, i + 1);
+    switching = false;
+}
+
+bool wb_alt_held(void) { return GetAsyncKeyState(VK_MENU) < 0; }
+
+// True: the key was for the list. Windows may not see it, since it would close the panel or open its menu.
+bool switch_key(UINT m, WPARAM wp) {
+    if (m == WM_HOTKEY) { emit(EV_KEY, PANEL, VK_ESCAPE, 0, 0); return true; }
+    if (!switching || m < WM_KEYFIRST || m > WM_KEYLAST) return false;
+    bool down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN, up = m == WM_KEYUP || m == WM_SYSKEYUP;
+    if (wp == VK_MENU ? up : down) emit(EV_KEY, PANEL, (int)wp, 0, 0);
+    return true;
 }
 
 // The frame as it is seen: around most windows lies an edge of some pixels that is not.
