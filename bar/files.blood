@@ -484,12 +484,18 @@ fn on_files_right(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs
         row = .Some(i)
     } else if part != .Pane { return }
     let pinned = s.settings.pins.contains(place)
-    let first = if row is .Some(_) { "Open in new tab\nOpen in new window\n-\n" } else { "" }
-    let change = if pinned { "Unpin" } else if row is .Some(_) { "Pin" } else { "Pin this folder" }
-    let pick = Host.frame_menu(ev.x, ev.y, std.bytes.of_str("${first}${change}"))
+    let items = core.files.pane_menu(row is .Some(_), pinned, place == HOME)
+    let menu = ""
+    for i in 0..items.len() {
+        if i > 0 { menu.push("\n") }
+        menu.push(items[i])
+    }
+    let pick = Host.frame_menu(ev.x, ev.y, std.bytes.of_str(menu))
     if row is .Some(_) {
         if pick == 0 { let _ = open_tab(mut s, place) }
         if pick == 1 { Host.files_window(std.bytes.of_str(place)) }
+        // Computer Management, as from Windows' own menu of This PC.
+        if pick == 4 { Host.open(std.bytes.of_str("compmgmt.msc"), 0) }
     }
     if pick == (if row is .Some(_) { 3 } else { 0 }) {
         // The file may have changed in another window since this one read it.

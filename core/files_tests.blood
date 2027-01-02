@@ -167,3 +167,12 @@ test "what the line above the matches says" {
     assert below_text(2, 0) == "Subfolders not searched: Hall's search does not answer"
     assert below_text(3, 0) == "Subfolders not searched: only folders on fixed drives are"
 }
+
+test "only This PC can be managed" {
+    assert pane_menu(true, false, true).contains("Manage")
+    assert !pane_menu(true, false, false).contains("Manage")
+    assert !pane_menu(false, false, true).contains("Manage")
+    assert pane_menu(true, true, false).contains("Unpin")
+    assert pane_menu(true, false, false).contains("Pin")
+    assert pane_menu(false, false, false).contains("Pin this folder")
+}

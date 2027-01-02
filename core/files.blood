@@ -242,6 +242,14 @@ pub fn below_text(state: i64, count: u64) -> str {
     out
 }
 
+/// The menu of the left pane, on a row of it or beside them. `pc`: the row is This PC.
+pub fn pane_menu(row: bool, pinned: bool, pc: bool) -> Vec<str> {
+    let out: Vec<str> = if row { ["Open in new tab", "Open in new window", "-"] } else { [] }
+    out.push(if pinned { "Unpin" } else if row { "Pin" } else { "Pin this folder" })
+    if row && pc { out.push("Manage") }
+    out
+}
+
 // ---------------------------------------------------------------- settings: %APPDATA%\Hall\files.txt
 
 /// `scale` is that of the screen it was on, in percent; 0 when it is not known.
