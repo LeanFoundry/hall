@@ -283,6 +283,23 @@ static int64_t look_up(uint32_t root, char *path) {
     return id != NONE && entries[id].flags & IS_GONE ? NONE : id;
 }
 
+int64_t index_folder(const wchar_t *path) {
+    char *rest = malloc(LONGEST * 3);
+    int64_t id = NONE;
+    if (!rest) ExitProcess(3);
+    AcquireSRWLockShared(&lock);
+    for (int i = 0; i < roots && id == NONE; i++) {
+        size_t n = wcslen(root_path[i]);
+        if (wcsnicmp(path, root_path[i], n) || (path[n] && path[n] != L'\\')) continue;
+        int length = WideCharToMultiByte(CP_UTF8, 0, path + n + (path[n] != 0), -1, rest, LONGEST * 3, nullptr, nullptr) - 1;
+        if (length > 0 && rest[length - 1] == '\\') rest[--length] = 0;
+        if (length >= 0) id = length ? look_up((uint32_t)i, rest) : i;
+    }
+    ReleaseSRWLockShared(&lock);
+    free(rest);
+    return id;
+}
+
 static void drop(int64_t id) {
     if (id == NONE || entries[id].flags & (IS_GONE | IS_ROOT)) return;
     entries[id].flags |= IS_GONE;
@@ -424,7 +441,7 @@ static int match(const char *name, int length, const char *word, int size, bool 
     return first;
 }
 
-int index_find(const char *words, uint32_t *out, int cap) {
+int index_find(int64_t below, const char *words, uint32_t *out, int cap) {
     const char *word[8];
     int size[8], n = 0, kept = 0;
     uint32_t keys[256];
@@ -457,9 +474,11 @@ int index_find(const char *words, uint32_t *out, int cap) {
         Name in = name_of(&entries[e->parent]);
         if (!fit && length == size[0] + 4 && same(name + size[0], ".exe", 4) && !is(in.at, in.length, "SysWOW64")) key = (uint32_t)length;
         if (kept == cap && key >= keys[kept - 1]) continue;
+        if (e->parent == below) continue;
         uint32_t up = id;
-        while (!(entries[up].flags & (IS_ROOT | IS_GONE))) up = entries[up].parent;
-        if (entries[up].flags & IS_GONE) continue; // below a folder that was deleted
+        bool inside = below == NONE;
+        while (!(entries[up].flags & (IS_ROOT | IS_GONE))) { up = entries[up].parent; inside |= up == below; }
+        if (!inside || entries[up].flags & IS_GONE) continue; // elsewhere, or below a folder that was deleted
         int to = kept < cap ? kept++ : kept - 1;
         for (; to > 0 && keys[to - 1] > key; to--) { keys[to] = keys[to - 1]; out[to] = out[to - 1]; }
         keys[to] = key;

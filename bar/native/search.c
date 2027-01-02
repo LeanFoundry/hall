@@ -114,7 +114,7 @@ int32_t wb_files(const uint8_t *words, size_t len, uint32_t *out, size_t cap) {
     if (len >= sizeof text) return 0;
     memcpy(text, words, len);
     text[len] = 0;
-    return index_find(text, out, (int)cap);
+    return index_find(-1, text, out, (int)cap);
 }
 
 size_t wb_file(uint32_t id, uint8_t *out, size_t cap) {
@@ -134,27 +134,94 @@ bool wb_exists(const uint8_t *path, size_t len) {
     return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES;
 }
 
-// One icon per type; programs, shortcuts and icons have their own.
-int64_t wb_file_image(const uint8_t *path, size_t len) {
-    typedef struct Kind { struct Kind *next; HICON icon; wchar_t key[]; } Kind;
+// One icon per type; programs, shortcuts and icons have their own. `size` 0: that of the search window.
+int64_t wb_file_image(const uint8_t *path, size_t len, int32_t size) {
+    typedef struct Kind { struct Kind *next; HICON icon; int size; wchar_t key[]; } Kind;
     static Kind *kinds;
     ROOM(p, 32768);
     widen(path, len, p, 32768);
+    if (!size) size = icon_size;
     DWORD facts = GetFileAttributesW(p);
     if (facts == INVALID_FILE_ATTRIBUTES) return 0;
     const wchar_t *slash = wcsrchr(p, L'\\'), *dot = wcsrchr(slash ? slash : p, L'.'), *key = dot ? dot : L".";
     bool folder = facts & FILE_ATTRIBUTE_DIRECTORY;
     if (folder) key = L"\\";
     else if (!wcsicmp(key, L".exe") || !wcsicmp(key, L".lnk") || !wcsicmp(key, L".ico") || !wcsicmp(key, L".url")) key = p;
-    for (Kind *k = kinds; k; k = k->next) if (!wcsicmp(k->key, key)) return (int64_t)(intptr_t)k->icon;
+    for (Kind *k = kinds; k; k = k->next) if (k->size == size && !wcsicmp(k->key, key)) return (int64_t)(intptr_t)k->icon;
     Kind *k = malloc(sizeof *k + (wcslen(key) + 1) * sizeof *key);
     if (!k) ExitProcess(3);
     wcscpy(k->key, key);
     if (folder) { GetWindowsDirectoryW(p, MAX_PATH); wcscat(p, L"\\System32"); } // a folder with the plain icon
-    k->icon = item_icon(p, icon_size);
+    k->size = size;
+    k->icon = item_icon(p, size);
     k->next = kinds;
     kinds = k;
     return (int64_t)(intptr_t)k->icon;
+}
+
+// ---------------------------------------------------------------- what Files asks: the matches in the subfolders of its folder
+
+// The question is "words<line end>folder"; the answer one path per line, where a folder ends with a backslash.
+enum { BELOW_MOST = 200, BELOW_ROOM = 60000 };
+
+static uint8_t *below_out;
+static size_t below_cap, below_size;
+static int below_state; // see below_ask; the search program gives 0, 1 or 3
+
+// In the search program.
+static void below_answer(HWND from, const COPYDATASTRUCT *question) {
+    static char asked[BELOW_ROOM], text[BELOW_ROOM];
+    ROOM(path, 32768);
+    uint32_t ids[BELOW_MOST];
+    uint8_t flags;
+    if (question->dwData != OURS || question->cbData >= sizeof asked) return;
+    memcpy(asked, question->lpData, question->cbData);
+    asked[question->cbData] = 0;
+    char *folder = strchr(asked, '\n');
+    if (!folder) return;
+    *folder++ = 0;
+    widen((const uint8_t *)folder, strlen(folder), path, 32768);
+    int64_t below = index_folder(path);
+    int found = below < 0 ? 0 : index_find(below, asked, ids, BELOW_MOST);
+    size_t at = 0;
+    for (int i = 0; i < found; i++) {
+        if (!index_path(ids[i], path, 32768, &flags)) continue;
+        size_t n = (size_t)WideCharToMultiByte(CP_UTF8, 0, path, -1, nullptr, 0, nullptr, nullptr) - 1;
+        if (at + n + 2 > sizeof text) break;
+        at += narrow(path, (uint8_t *)text + at, sizeof text - at);
+        if (flags & IS_FOLDER) text[at++] = '\\';
+        text[at++] = '\n';
+    }
+    // While the drives are being listed, a folder that is not there may still come.
+    COPYDATASTRUCT answer = { index_busy() ? 1 : below < 0 ? 3 : 0, (DWORD)at, text };
+    SendMessageTimeoutW(from, WM_COPYDATA, 0, (LPARAM)&answer, SMTO_ABORTIFHUNG, 1000, nullptr);
+}
+
+// In Files: the answer arrives while below_ask waits.
+void below_take(const COPYDATASTRUCT *answer) {
+    if (!below_out || answer->cbData > below_cap) return;
+    memcpy(below_out, answer->lpData, answer->cbData);
+    below_size = answer->cbData;
+    below_state = (int)answer->dwData;
+}
+
+// In Files. `state`: 0 searched, 1 searched while the drives are still being listed, 2 no answer, 3 a folder that is not listed.
+size_t below_ask(HWND me, const wchar_t *folder, const uint8_t *words, size_t len, uint8_t *out, size_t cap, int *state) {
+    static uint8_t text[BELOW_ROOM];
+    HWND h = FindWindowW(SEARCH_CLASS, nullptr);
+    *state = 2;
+    if (!h || len >= 1024) return 0;
+    memcpy(text, words, len);
+    text[len] = '\n';
+    COPYDATASTRUCT question = { OURS, (DWORD)(len + 1 + narrow(folder, text + len + 1, sizeof text - len - 2)), text };
+    below_out = out;
+    below_cap = cap;
+    below_size = 0;
+    below_state = 2;
+    SendMessageTimeoutW(h, WM_COPYDATA, (WPARAM)me, (LPARAM)&question, SMTO_ABORTIFHUNG, 1000, nullptr);
+    below_out = nullptr;
+    *state = below_state;
+    return below_size;
 }
 
 // ---------------------------------------------------------------- the Windows key
@@ -260,6 +327,7 @@ static LRESULT CALLBACK search_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_HOTKEY: emit(EV_HOTKEY, PANEL, 0, 0, wp == START ? 2 : 0); return 0;
     case SHOW: emit(EV_HOTKEY, PANEL, 0, 0, (int64_t)wp); return 0;
+    case WM_COPYDATA: below_answer((HWND)wp, (const COPYDATASTRUCT *)lp); return 1;
     case APPS: take_apps((AppList *)lp, wp); return 0;
     case WM_TIMER: // another program may hold the keys; it may also end
         if (RegisterHotKey(h, HOTKEY, MOD_ALT | MOD_NOREPEAT, VK_SPACE)) KillTimer(h, HOTKEY);

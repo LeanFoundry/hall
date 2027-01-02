@@ -48,7 +48,7 @@ test "a long address loses its first parts" {
     assert first_crumb([50, 50, 500], 100) == 2
 }
 
-fn content(tabs: u64) -> Content { Content { tabs, crumbs: [60, 30, 80], places: 12, gaps: [9], scroll: 0 } }
+fn content(tabs: u64) -> Content { Content { tabs, crumbs: [60, 30, 80], places: 12, gaps: [9], scroll: 0, below: .None, below_top: 0 } }
 
 test "parts cover the window and do not leave it" {
     let scales: Vec<i64> = [100, 125, 150, 200]
@@ -111,4 +111,59 @@ test "settings read back as written" {
     assert parse("window=1 2 3\nx").window == .None
     // as v0.1.0 wrote it
     assert parse("window=1 2 900 600 1").window == .Some(Place { x: 1, y: 2, width: 900, height: 600, full: true, scale: 0 })
+}
+
+test "matches from the subfolders take the lower part of the list" {
+    let c = content(1)
+    c.below = .Some(3)
+    let boxes = layout(1000, 600, 100, c)
+    let list = find(boxes, .List) ?? boxes[0]
+    let below = find(boxes, .Below) ?? boxes[0]
+    assert below.y == list.y + list.height
+    assert below.y + below.height == 600 - STATUS
+    assert below.height == ROW * 4
+    assert hit(boxes, 600, below.y + 5) == .Some(.Below)
+    assert hit(boxes, 600, below.y + ROW + 5) == .Some(.Found(0))
+    assert hit(boxes, 600, below.y + ROW * 3 + 5) == .Some(.Found(2))
+    assert hit(boxes, 20, below.y + ROW + 5) != .Some(.Found(0))
+}
+
+test "many matches leave half of the room to the folder itself" {
+    let scales: Vec<i64> = [100, 125, 150, 200]
+    for scale in scales {
+        let c = content(1)
+        c.below = .Some(200)
+        c.below_top = 7
+        let height = 600 * scale / 100
+        let boxes = layout(1000 * scale / 100, height, scale, c)
+        let list = find(boxes, .List) ?? boxes[0]
+        let below = find(boxes, .Below) ?? boxes[0]
+        assert list.height >= below.height
+        let seen = below_rows(height, scale, 200)
+        assert seen > 3
+        assert hit(boxes, below.x + 5, below.y + below.height - 1) == .Some(.Found(6 + seen))
+        assert hit(boxes, below.x + 5, below.y + below.height / (seen.to_i64() + 1) + 1) == .Some(.Found(7))
+    }
+}
+
+test "a match by name and the folder it is in" {
+    let a = found("D:\\iso\\linux\\Debian 13.iso", "D:\\iso")
+    assert a.name == "Debian 13.iso"
+    assert a.inside == "linux"
+    assert a.path == "D:\\iso\\linux\\Debian 13.iso"
+    assert !a.folder
+    let b = found("D:\\iso\\a\\b\\old\\", "D:\\")
+    assert b.name == "old"
+    assert b.inside == "iso\\a\\b"
+    assert b.path == "D:\\iso\\a\\b\\old"
+    assert b.folder
+}
+
+test "what the line above the matches says" {
+    assert below_text(0, 0) == "Nothing in the subfolders"
+    assert below_text(0, 3) == "In the subfolders: 3"
+    assert below_text(0, MOST) == "In the subfolders: the first 200"
+    assert below_text(1, 3) == "In the subfolders: 3, still listing the drives"
+    assert below_text(2, 0) == "Subfolders not searched: Hall's search does not answer"
+    assert below_text(3, 0) == "Subfolders not searched: only folders on fixed drives are"
 }

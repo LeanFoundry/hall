@@ -94,13 +94,15 @@ It lists the names on all fixed drives at start, without administrator rights, a
 
 "Open folders with Hall" in the bar's menu makes Win+E and every opened folder come here, for the current user; clicking it again gives them back to Explorer.
 
-The list is Windows' own, so its menus, dragging, copying, renaming and undo are the usual ones. Around it: tabs, a path to click or type, a filter, drives, Linux (WSL), the network and pinned folders (right-click a folder in the left pane). `%APPDATA%\Hall\files.txt` keeps the pins and the window's place.
+The list is Windows' own, so its menus, dragging, copying, renaming and undo are the usual ones. Around it: tabs, a path to click or type, a search field, drives, Linux (WSL), the network and pinned folders (right-click a folder in the left pane). `%APPDATA%\Hall\files.txt` keeps the pins and the window's place.
+
+The search field narrows the list to the names that contain every word, and shows up to 200 matches from the subfolders below it. Right-click a match to show it in its folder. The subfolders come from the list that [Search](#search) keeps, so they need it running and a folder on a fixed drive; folders behind a link are left out.
 
 | Key | What it does |
 | --- | --- |
 | Ctrl+T, Ctrl+W, Ctrl+Tab | New tab, close tab, next tab |
 | Ctrl+Enter or middle click | Opens the folder in a new tab |
-| Ctrl+L, Ctrl+F | Type a path, filter by name |
+| Ctrl+L, Ctrl+F | Type a path, search by name |
 | Alt+Left, Alt+Right, Alt+Up | Back, forward, folder above |
 
 ## Task Manager

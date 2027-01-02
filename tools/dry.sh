@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/dry.exe, build/tray_client.exe, build/setup_test.exe, build/tasks_test.exe, build/disk_test.exe, build/photo_test.exe, build/panels_test.exe, build/desktop_test.exe, build/session_test.exe, build/tray_test.exe, build/keys_test.exe, build/snip_test.exe, build/clips_test.exe, build/media_test.exe, build/devices_test.exe, build/tune_test.exe, build/index_test.exe and build/host_test.exe (see bar/native/test) from the objects of tools/build.sh.
+# Builds build/dry.exe, build/tray_client.exe, build/setup_test.exe, build/tasks_test.exe, build/disk_test.exe, build/photo_test.exe, build/panels_test.exe, build/desktop_test.exe, build/session_test.exe, build/tray_test.exe, build/keys_test.exe, build/snip_test.exe, build/clips_test.exe, build/media_test.exe, build/devices_test.exe, build/tune_test.exe, build/search_test.exe, build/index_test.exe and build/host_test.exe (see bar/native/test) from the objects of tools/build.sh.
 set -eu
 cd "$(dirname "$0")/.."
 n=bar/native
@@ -37,6 +37,7 @@ gcc $flags -static -o build/clips_test.exe $n/test/clips_test.c build/host.o bui
 gcc $flags -static -o build/media_test.exe $n/test/media_test.c -lole32 -lruntimeobject -luuid &
 gcc $flags -static -o build/devices_test.exe $n/test/devices_test.c build/host.o build/windows.o build/tray.o build/shell.o build/index.o build/search.o build/frame.o build/files.o build/tasks.o build/disk.o build/photo.o build/settings.o build/setup.o build/tune.o build/panels.o build/desktop.o build/session.o build/keys.o build/snip.o build/clips.o build/media.o $libs &
 gcc $flags -static -o build/tune_test.exe $n/test/tune_test.c build/host.o build/windows.o build/tray.o build/shell.o build/index.o build/search.o build/frame.o build/files.o build/tasks.o build/disk.o build/photo.o build/settings.o build/setup.o build/panels.o build/desktop.o build/session.o build/keys.o build/snip.o build/clips.o build/media.o build/devices.o $libs &
+gcc $flags -static -o build/search_test.exe $n/test/search_test.c build/host.o build/windows.o build/tray.o build/shell.o build/index.o build/frame.o build/files.o build/tasks.o build/disk.o build/photo.o build/settings.o build/setup.o build/tune.o build/panels.o build/desktop.o build/session.o build/keys.o build/snip.o build/clips.o build/media.o build/devices.o $libs &
 gcc $flags -static -o build/disk_test.exe $n/test/disk_test.c &
 gcc $flags -static -municode -o build/photo_test.exe $n/test/photo_test.c -lwindowscodecs -lole32 -lshell32 -lshlwapi -lgdi32 -luuid &
 gcc $flags -static -municode -o build/index_test.exe $n/test/index_test.c $n/index.c &

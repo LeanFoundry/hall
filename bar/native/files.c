@@ -123,7 +123,7 @@ static HRESULT STDMETHODCALLTYPE dialog_changed(ICommDlgBrowser *me, IShellView 
     return S_OK;
 }
 
-// The filter: each word must be somewhere in the name.
+// The search in the folder itself: each word must be somewhere in the name.
 static HRESULT STDMETHODCALLTYPE dialog_include(ICommDlgBrowser *me, IShellView *shown, PCUITEMID_CHILD item) {
     View *v = VIEW_OF(me, dialog);
     IFolderView *f = nullptr;
@@ -345,7 +345,7 @@ static void drives(wchar_t *out, int cap) {
     }
 }
 
-// `what`: 0 place, 1 name, 2 address, 3 drives, 4 address field, 5 folder from EV_ENTER, 6 usual folders.
+// `what`: 0 place, 1 name, 2 address, 3 drives, 4 address field, 5 folder from EV_ENTER, 6 usual folders, 7 search words.
 size_t wb_files_text(int32_t id, int32_t what, uint8_t *out, size_t cap) {
     ROOM(text, 32768);
     View *v = view_of(id);
@@ -359,6 +359,7 @@ size_t wb_files_text(int32_t id, int32_t what, uint8_t *out, size_t cap) {
     if (what == 3) drives(text, 32768);
     if (what == 4) GetWindowTextW(fields[ADDRESS], text, 32768);
     if (what == 5) return narrow(entered, out, cap);
+    if (what == 7 && v) return narrow(v->filter, out, cap);
     if (what == 6) {
         const KNOWNFOLDERID *ids[] = { &FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures };
         for (int i = 0; i < 4; i++) {
@@ -368,6 +369,17 @@ size_t wb_files_text(int32_t id, int32_t what, uint8_t *out, size_t cap) {
         }
     }
     return narrow(text, out, cap);
+}
+
+// The matches of `words` in the subfolders of a tab's folder: first the folder, then see below_ask in search.c, one per line.
+size_t wb_files_below(int32_t id, const uint8_t *words, size_t len, int32_t *state, uint8_t *out, size_t cap) {
+    ROOM(folder, 32768);
+    View *v = view_of(id);
+    *state = 3;
+    if (!v || !v->at || !SHGetPathFromIDListEx(v->at, folder, 32768, GPFIDL_DEFAULT)) return 0;
+    size_t n = narrow(folder, out, cap - 1);
+    out[n++] = '\n';
+    return n + below_ask(window, folder, words, len, out + n, cap - n, state);
 }
 
 // The name and icon of any place, kept for the life of the program.
@@ -486,7 +498,7 @@ static void apply_filter(void) {
     if (!current || !wcscmp(text, current->filter)) return;
     wcscpy(current->filter, text);
     wb_files_do(3);
-    emit(EV_PICK, PANEL, current->id, 0, 0);
+    emit(EV_PICK, PANEL, current->id, 1, 0);
 }
 
 // ---------------------------------------------------------------- keys
@@ -539,6 +551,7 @@ static bool before(MSG *m) {
 
 static bool message(UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_SETFOCUS) { focus_list(); return true; }
+    if (m == WM_COPYDATA) { below_take((const COPYDATASTRUCT *)lp); return true; }
     if (m == WM_TIMER && wp == FILTER_TIMER) { apply_filter(); return true; }
     if (m == WM_COMMAND && HIWORD(wp) == EN_CHANGE && (HWND)lp == fields[FILTER_FIELD]) { SetTimer(window, FILTER_TIMER, 200, nullptr); return true; }
     return false;
@@ -550,7 +563,7 @@ void wb_files_start(const BarInfo *at) {
     dark_menus();
     frame_make(&(Frame){ FILES_CLASS, L"Hall.Files", SIID_FOLDER, 1000, 640, 480, 260, before, message, field_message }, at);
     SendMessageW(fields[ADDRESS], EM_SETLIMITTEXT, 32000, 0);
-    SendMessageW(fields[FILTER_FIELD], EM_SETCUEBANNER, TRUE, (LPARAM)L"Filter");
+    SendMessageW(fields[FILTER_FIELD], EM_SETCUEBANNER, TRUE, (LPARAM)L"Search");
 }
 
 void wb_files_open(bool full) {

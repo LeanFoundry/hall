@@ -122,6 +122,8 @@ LRESULT password_color(HDC dc);
 // search.c
 bool lone_key(bool start, bool down, bool fresh);
 int start_hotkey(HWND h);
+size_t below_ask(HWND me, const wchar_t *folder, const uint8_t *words, size_t len, uint8_t *out, size_t cap, int *state);
+void below_take(const COPYDATASTRUCT *answer);
 void wb_search_quit(void);
 
 // devices.c

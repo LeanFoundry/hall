@@ -25,7 +25,7 @@ static void expect(const char *words, const wchar_t *want) {
     wchar_t got[MAX_PATH] = L"";
     uint8_t flags;
     for (int i = 0; i < 150; i++) {
-        int n = index_find(words, ids, 4);
+        int n = index_find(-1, words, ids, 4);
         got[0] = 0;
         if (n) index_path(ids[0], got, MAX_PATH, &flags);
         if (n ? !wcscmp(got, at(want)) : !*want) { printf("ok      %s\n", words); return; }
@@ -46,7 +46,7 @@ static int drives(const char *words) {
     const char *list[] = { "a", "blood", "read me", "zzqx", words };
     for (int i = 0; i < 5; i++) {
         QueryPerformanceCounter(&a);
-        int n = index_find(list[i], ids, 50);
+        int n = index_find(-1, list[i], ids, 50);
         QueryPerformanceCounter(&b);
         printf("%5.1f ms  %2d found for '%s'\n", (double)(b.QuadPart - a.QuadPart) * 1000 / (double)f.QuadPart, n, list[i]);
     }

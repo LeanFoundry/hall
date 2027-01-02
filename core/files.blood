@@ -69,7 +69,7 @@ fn px(v: i64, scale: i64) -> i64 { core.metrics.px(v, scale) }
 pub enum Part {
     Tab(u64), CloseTab(u64), NewTab, Minimize, Maximize, Close
     Back, Ahead, Up, Refresh, Crumb(u64), Address, NewFolder, View, Filter
-    Place(u64), Pane, List, Status
+    Place(u64), Pane, List, Found(u64), Below, Status
 }
 
 @derive(Copy)
@@ -84,7 +84,18 @@ pub const FILTER: i64 = 180
 pub const CAPTION: i64 = 42
 
 /// `gaps`: rows of the left pane that start a new group. `scroll`: rows of it above the window.
-pub struct Content { pub tabs: u64, pub crumbs: Vec<i64>, pub places: u64, pub gaps: Vec<u64>, pub scroll: i64 }
+/// `below`: how many matches the subfolders have, when a search is on. `below_top`: the first one that shows.
+pub struct Content {
+    pub tabs: u64, pub crumbs: Vec<i64>, pub places: u64, pub gaps: Vec<u64>, pub scroll: i64
+    pub below: Option<u64>, pub below_top: u64
+}
+
+/// How many of `count` matches from the subfolders show. With the line above them they take at most half of the room.
+pub fn below_rows(height: i64, scale: i64, count: u64) -> u64 {
+    let body = height - px(TABS, scale) - px(TOOLS, scale) - px(STATUS, scale)
+    let fit = body / 2 / px(ROW, scale) - 1
+    if fit < 0 { 0 } else if count.to_i64() < fit { count } else { fit.to_u64() }
+}
 
 /// Every part of a window of this size in pixels. Small parts come before the ones they lie on.
 pub fn layout(width: i64, height: i64, scale: i64, c: Content) -> Vec<Box> {
@@ -141,7 +152,15 @@ pub fn layout(width: i64, height: i64, scale: i64, c: Content) -> Vec<Box> {
         }
         out.push(Box { part: .Pane, x: 0, y: top, width: pane, height: body })
     }
-    out.push(Box { part: .List, x: pane, y: top, width: width - pane, height: body })
+    let list = body
+    if c.below is .Some(count) {
+        let row = px(ROW, scale)
+        let seen = below_rows(height, scale, count)
+        list -= row * (seen.to_i64() + 1)
+        for i in 0..seen { out.push(Box { part: .Found(c.below_top + i), x: pane, y: top + list + row * (i.to_i64() + 1), width: width - pane, height: row }) }
+        out.push(Box { part: .Below, x: pane, y: top + list, width: width - pane, height: body - list })
+    }
+    out.push(Box { part: .List, x: pane, y: top, width: width - pane, height: list })
     out.push(Box { part: .Status, x: 0, y: height - foot, width, height: foot })
     out
 }
@@ -187,6 +206,39 @@ pub fn status_text(items: i64, selected: i64, size: i64, all_sized: bool) -> str
     let out = if items == 1 { "1 item" } else { "${items} items" }
     if selected > 0 { out.push("     ${selected} selected") }
     if selected > 0 && all_sized { out.push("     ${size_text(size)}") }
+    out
+}
+
+/// The most matches that the subfolders show; native/search.c sends no more.
+pub const MOST: u64 = 200
+
+/// `inside`: the subfolder that holds it, from the searched folder on.
+pub struct Found { pub name: str, pub inside: str, pub path: str, pub folder: bool }
+
+/// `path` lies below `base`. A folder's path ends with a backslash.
+pub fn found(path: str, base: str) -> Found {
+    let folder = path.ends_with("\\")
+    let whole = if folder { path[0..path.len() - 1].clone() } else { path.clone() }
+    let from = if base.ends_with("\\") { base.len() } else { base.len() + 1 }
+    let rest = whole[from..whole.len()].clone()
+    let name = ""
+    let inside = ""
+    for p in rest.split("\\") {
+        if name.len() > 0 {
+            if inside.len() > 0 { inside.push("\\") }
+            inside.push(name)
+        }
+        name = p.clone()
+    }
+    Found { name, inside, path: whole, folder }
+}
+
+/// `state`: 0 searched, 1 searched while the drives are still being listed, 2 no answer, 3 a folder that is not listed.
+pub fn below_text(state: i64, count: u64) -> str {
+    if state == 2 { return "Subfolders not searched: Hall's search does not answer" }
+    if state == 3 { return "Subfolders not searched: only folders on fixed drives are" }
+    let out = if count == 0 { "Nothing in the subfolders" } else if count >= MOST { "In the subfolders: the first ${MOST}" } else { "In the subfolders: ${count}" }
+    if state == 1 { out.push(", still listing the drives") }
     out
 }
 

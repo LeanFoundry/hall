@@ -380,7 +380,7 @@ fn draw_rows(mut s: Search, c: Colors, width: i64, room: i64) needs { Host } {
         } else if s.rows[at].kind == .Power {
             symbol(PANEL, pad, y, icon, line, z(s, 16), c.text, 0xE7E8)
         } else {
-            if s.rows[at].kind == .File && s.rows[at].icon == 0 { s.rows[at].icon = Host.file_image(std.bytes.of_str(s.rows[at].target)) }
+            if s.rows[at].kind == .File && s.rows[at].icon == 0 { s.rows[at].icon = Host.file_image(std.bytes.of_str(s.rows[at].target), 0) }
             Host.icon(PANEL, pad.to_i32(), top.to_i32(), icon.to_i32(), s.rows[at].icon)
         }
         let x = pad + icon + z(s, 12)

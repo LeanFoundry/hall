@@ -23,6 +23,8 @@ struct Files {
     settings: core.files.Settings, places: Vec<Row2>, gaps: Vec<u64>, scroll: i64
     width: i64, height: i64, scale: i64, theme: Theme, boxes: Vec<core.files.Box>
     hover: Option<core.files.Part>, press: Option<core.files.Part>, picked: Selection, note: str
+    /// The matches in the subfolders. `below`: there is something to search for.
+    below: bool, below_state: i32, below_top: u64, found: Vec<core.files.Found>, icons: Vec<i64>
 }
 
 fn files_path() -> str needs { std.sys.Env } { "${folder()}\\files.txt" }
@@ -69,6 +71,7 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
         settings, places: [], gaps: [], scroll: 0
         width: 0, height: 0, scale: 100, theme: Theme { light: 0, accent: 0xFF0078D4 }, boxes: []
         hover: .None, press: .None, picked: Selection { items: 0, selected: 0, size: 0, sized: 0 }, note: ""
+        below: false, below_state: 0, below_top: 0, found: [], icons: []
     }
     let ev = Event { kind: 0, surface: 0, x: 0, y: 0, data: 0 }
     // The first size comes before the first folder, so that the list is made at its place.
@@ -85,6 +88,13 @@ fn files(start: str) needs { Host, std.sys.Env, std.sys.Fs } {
         if s.tabs.len() == 0 { break }
         if !Host.next(mut ev, 1000) {
             count(mut s)
+            // The search program is still listing the drives.
+            if s.below && s.below_state == 1 {
+                let top = s.below_top
+                look_below(mut s)
+                s.below_top = top
+                arrange(mut s)
+            }
             continue
         }
         if ev.kind == EV_QUIT { break }
@@ -153,6 +163,7 @@ fn show_tab(mut s: Files, i: u64) needs { Host } {
     s.note = ""
     Host.files_show(s.tabs[i].id)
     load_crumbs(mut s)
+    look_below(mut s)
     arrange(mut s)
     count(mut s)
 }
@@ -205,6 +216,42 @@ fn count(mut s: Files) needs { Host } {
     draw_files(mut s)
 }
 
+/// Asks the search program what the subfolders have for the words in the search field. Call `arrange` after it.
+fn look_below(mut s: Files) needs { Host } {
+    let words = ""
+    for w in core.search.words(files_text(s.tabs[s.current].id, 7)) {
+        if words.len() > 0 { words.push(" ") }
+        words.push(w)
+    }
+    s.found = []
+    s.icons = []
+    s.below_top = 0
+    s.below = words.len() > 0
+    if !s.below { return }
+    let buf: [u8; 98304] = [0; 98304]
+    let n = Host.files_below(s.tabs[s.current].id, std.bytes.of_str(words), mut s.below_state, mut buf)
+    let lines = lines_of(std.text.from_utf8_lossy(buf[0..n]))
+    for i in 1..lines.len() {
+        s.found.push(core.files.found(lines[i], lines[0]))
+        s.icons.push(0)
+    }
+}
+
+fn refresh(mut s: Files) needs { Host } {
+    Host.files_do(3)
+    look_below(mut s)
+    arrange(mut s)
+}
+
+/// A folder opens in the tab, a file as if double-clicked.
+fn open_found(mut s: Files, i: u64) needs { Host } {
+    let path = s.found[i].path.clone()
+    if s.found[i].folder { go(mut s, path, .New) } else if !Host.files_typed(s.tabs[s.current].id, std.bytes.of_str(path)) {
+        s.note = "${path} was not found."
+        draw_files(mut s)
+    }
+}
+
 // ---------------------------------------------------------------- events
 
 fn on_files(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
@@ -220,6 +267,10 @@ fn on_files(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
         let place = files_text(0, 5)
         if ev.data != 0 { let _ = open_tab(mut s, place) } else { go(mut s, place, .New) }
     } else if ev.kind == EV_PICK {
+        if ev.y != 0 {
+            look_below(mut s)
+            arrange(mut s)
+        }
         count(mut s)
     } else if ev.kind == EV_GO {
         on_field(mut s, ev)
@@ -255,13 +306,22 @@ fn on_files(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs } {
                     let place = s.crumbs[i].place.clone()
                     let _ = open_tab(mut s, place)
                 }
+                .Found(i) => {
+                    let place = s.found[i].path.clone()
+                    if s.found[i].folder { let _ = open_tab(mut s, place) }
+                }
                 _ => {}
             }
         }
     } else if ev.kind == EV_RIGHT {
         on_files_right(mut s, ev)
     } else if ev.kind == EV_WHEEL {
-        s.scroll += if ev.data > 0 { -2 } else { 2 }
+        let at = core.files.hit(s.boxes, ev.x.to_i64(), ev.y.to_i64()) ?? .Pane
+        let below = at == .Below
+        if at is .Found(_) { below = true }
+        if below {
+            if ev.data < 0 { s.below_top += 2 } else { s.below_top = if s.below_top > 2 { s.below_top - 2 } else { 0 } }
+        } else { s.scroll += if ev.data > 0 { -2 } else { 2 } }
         arrange(mut s)
     }
 }
@@ -281,6 +341,7 @@ fn on_place(mut s: Files, ev: Event) needs { Host } {
         if i == s.current {
             s.typing = false
             load_crumbs(mut s)
+            look_below(mut s)
         }
         arrange(mut s)
         count(mut s)
@@ -290,7 +351,7 @@ fn on_place(mut s: Files, ev: Event) needs { Host } {
 
 fn on_field(mut s: Files, ev: Event) needs { Host } {
     if ev.x == 1 {
-        // The filter: Enter keeps it, Escape clears it; the keyboard goes back to the list.
+        // The search: Enter keeps it, Escape clears it; the keyboard goes back to the list.
         if ev.y == 0 { Host.files_filter() }
         Host.files_do(5)
         return
@@ -338,7 +399,7 @@ fn on_files_key(mut s: Files, key: i32, held: i64) needs { Host } {
     } else if key == 0x46 || key == 0x45 {
         Host.frame_edit(1, [])
     } else if key == 0x74 {
-        Host.files_do(3)
+        refresh(mut s)
     } else if key == 8 {
         travel(mut s, .Back)
     } else if key >= 0x31 && key <= 0x39 {
@@ -358,7 +419,7 @@ fn on_part(mut s: Files, part: core.files.Part) needs { Host } {
         .Back => travel(mut s, .Back)
         .Ahead => travel(mut s, .Ahead)
         .Up => up(mut s)
-        .Refresh => Host.files_do(3)
+        .Refresh => refresh(mut s)
         .Crumb(i) => {
             // The last part is the folder itself: a click there is meant for the address.
             if i + 1 == s.crumbs.len() { type_address(mut s) } else {
@@ -374,6 +435,7 @@ fn on_part(mut s: Files, part: core.files.Part) needs { Host } {
             let place = s.places[i].place.clone()
             go(mut s, place, .New)
         }
+        .Found(i) => open_found(mut s, i)
         _ => {}
     }
 }
@@ -406,6 +468,13 @@ fn on_files_right(mut s: Files, ev: Event) needs { Host, std.sys.Env, std.sys.Fs
             while at < s.tabs.len() { if s.tabs[at].id == keep { at += 1 } else { close_tab(mut s, at) } }
         }
         if pick == 2 { close_tab(mut s, i) }
+        return
+    }
+    if part is .Found(i) {
+        let path = s.found[i].path.clone()
+        let pick = Host.frame_menu(ev.x, ev.y, std.bytes.of_str(if s.found[i].folder { "Open\nOpen in new tab" } else { "Open\nShow in its folder" }))
+        if pick == 0 { open_found(mut s, i) }
+        if pick == 1 { if s.found[i].folder { let _ = open_tab(mut s, path) } else { go(mut s, path, .New) } }
         return
     }
     let place = s.tabs[s.current].at.clone()
@@ -449,8 +518,11 @@ fn arrange(mut s: Files) needs { Host } {
     let most = s.places.len().to_i64() - rows
     if s.scroll > most { s.scroll = most }
     if s.scroll < 0 { s.scroll = 0 }
+    let seen = core.files.below_rows(s.height, s.scale, s.found.len())
+    if s.below_top + seen > s.found.len() { s.below_top = s.found.len() - seen }
     s.boxes = core.files.layout(s.width, s.height, s.scale, core.files.Content {
         tabs: s.tabs.len(), crumbs: if s.typing { [] } else { widths }, places: s.places.len(), gaps: s.gaps.clone(), scroll: s.scroll
+        below: if s.below { .Some(s.found.len()) } else { .None }, below_top: s.below_top
     })
     if core.files.find(s.boxes, .List) is .Some(b) { Host.files_list(b.x.to_i32(), b.y.to_i32(), b.width.to_i32(), b.height.to_i32()) }
     if core.files.find(s.boxes, .NewTab) is .Some(plus) {
@@ -515,7 +587,7 @@ fn draw_files(mut s: Files) needs { Host } {
             .View => button(s, c, b, hot, d(s, 14), 0xECA5, true)
             .Filter => {
                 fill(PANEL, b.x + d(s, 2), b.y + d(s, 4), b.width - d(s, 8), b.height - d(s, 8), d(s, 4), field_color(s))
-                symbol(PANEL, b.x + d(s, 6), b.y, d(s, 20), b.height, d(s, 11), c.dim, 0xE71C)
+                symbol(PANEL, b.x + d(s, 6), b.y, d(s, 20), b.height, d(s, 11), c.dim, 0xE721)
             }
             .Address => fill(PANEL, b.x + d(s, 2), b.y + d(s, 4), b.width - d(s, 4), b.height - d(s, 8), d(s, 4), field_color(s))
             .Crumb(i) => {
@@ -525,6 +597,14 @@ fn draw_files(mut s: Files) needs { Host } {
                 if !last { symbol(PANEL, b.x + b.width - d(s, 12), b.y, d(s, 12), b.height, d(s, 7), c.dim, 0xE76C) }
             }
             .Place(i) => draw_place(s, c, b, s.places[i], hot)
+            .Below => {
+                fill(PANEL, b.x, b.y, b.width, 1, 0, c.active)
+                label(PANEL, b.x + d(s, 12), b.y, b.width - d(s, 24), d(s, core.files.ROW), d(s, 11), 0, c.dim, core.files.below_text(s.below_state.to_i64(), s.found.len()))
+            }
+            .Found(i) => {
+                if s.icons[i] == 0 { s.icons[i] = Host.file_image(std.bytes.of_str(s.found[i].path), icon.to_i32()) }
+                draw_found(s, c, b, s.found[i], s.icons[i], hot)
+            }
             .Status => {
                 let size = s.picked
                 let text = if s.note.len() > 0 { s.note.clone() } else {
@@ -551,6 +631,19 @@ fn caption(s: Files, c: Colors, b: core.files.Box, hot: bool, code: i64) needs {
 fn button(s: Files, c: Colors, b: core.files.Box, hot: bool, size: i64, code: i64, on: bool) needs { Host } {
     if hot && on { fill(PANEL, b.x + d(s, 2), b.y + d(s, 4), b.width - d(s, 4), b.height - d(s, 8), d(s, 4), c.active) }
     symbol(PANEL, b.x, b.y, b.width, b.height, size, if on { c.text } else { c.active }, code)
+}
+
+fn draw_found(s: Files, c: Colors, b: core.files.Box, row: core.files.Found, image: i64, hot: bool) needs { Host } {
+    if hot { fill(PANEL, b.x + d(s, 4), b.y + 1, b.width - d(s, 8), b.height - 2, d(s, 4), c.hover) }
+    let icon = d(s, 16)
+    Host.icon(PANEL, (b.x + d(s, 12)).to_i32(), (b.y + (b.height - icon) / 2).to_i32(), icon.to_i32(), image)
+    let x = b.x + d(s, 36)
+    let room = b.width - d(s, 48)
+    let long = Host.measure(d(s, 12).to_i32(), 0, std.bytes.of_str(row.name)).to_i64() + 2
+    // A long name leaves a third of the line for its folder.
+    let name = if long > room * 2 / 3 { room * 2 / 3 } else { long }
+    label(PANEL, x, b.y, name, b.height, d(s, 12), 0, c.text, row.name)
+    label(PANEL, x + name + d(s, 12), b.y, room - name - d(s, 12), b.height, d(s, 11), 0, c.dim, row.inside)
 }
 
 fn draw_place(s: Files, c: Colors, b: core.files.Box, row: Row2, hot: bool) needs { Host } {
